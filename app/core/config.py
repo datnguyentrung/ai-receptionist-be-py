@@ -38,6 +38,16 @@ class Settings(BaseSettings):
     INGESTION_BATCH_SIZE: int = 5
     INGESTION_SHUTDOWN_TIMEOUT_SECONDS: float = 15.0
 
+    # A2UI 1.0 generative UI (fail-safe, independently deployable feature flag)
+    A2UI_ENABLED: bool = True
+    A2UI_PROTOCOL_VERSION: str = "1.0"
+    A2UI_CATALOG_PATH: str = "app/agent/a2ui/catalog.json"
+    A2UI_MAX_PAYLOAD_BYTES: int = 512 * 1024
+    A2UI_MAX_SURFACES_PER_RESPONSE: int = 8
+    A2UI_MAX_COMPONENTS_PER_SURFACE: int = 120
+    A2UI_MAX_COMPONENT_DEPTH: int = 12
+    A2UI_MAX_ACTION_CONTEXT_BYTES: int = 32 * 1024
+
     # GraphRAG retrieval/indexing
     RAG_EMBEDDING_MODEL: str = "gemini-embedding-001"
     RAG_EMBEDDING_DIMENSION: int = 768
@@ -128,6 +138,18 @@ class Settings(BaseSettings):
     KNOWLEDGE_PUBLISH_MAX_ATTEMPTS: int = 3
     FOG_INTERNAL_BASE_URL: str = "http://127.0.0.1:8000"
     FOG_INTERNAL_SECRET: str = ""
+
+    # Observability (Langfuse + OpenTelemetry + OpenInference)
+    OBSERVABILITY_ENABLED: bool = True
+    OBSERVABILITY_ENVIRONMENT: str = ""
+    OBSERVABILITY_SAMPLE_RATE: float = 1.0
+    OBSERVABILITY_FLUSH_AT: int = 50
+    OBSERVABILITY_FLUSH_INTERVAL: float = 5.0
+    OBSERVABILITY_SHUTDOWN_TIMEOUT_SECONDS: float = 5.0
+    LANGFUSE_PUBLIC_KEY: str = ""
+    LANGFUSE_SECRET_KEY: str = ""
+    LANGFUSE_BASE_URL: str = ""
+    LANGFUSE_HOST: str = ""
 
     model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
 

@@ -14,10 +14,14 @@ from app.agent.plugins import (
 )
 from app.agent.routing.hybrid_root_agent import HybridRootAgent
 from app.agent.routing.routing_agent import create_llm_fallback_agent
+from app.core.observability import initialize_observability
 from app.utils.ingestion_logger import (
     ADKDetailedLoggerPlugin,
     reset_log_file,
 )
+
+# Ensure automatic OpenInference + Langfuse instrumentation is active even under `adk web`.
+initialize_observability()
 
 # Root Agent cũ trở thành LLM fallback.
 llm_fallback_agent = create_llm_fallback_agent()

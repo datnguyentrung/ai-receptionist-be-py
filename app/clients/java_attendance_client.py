@@ -5,6 +5,8 @@ from uuid import UUID
 
 import httpx
 
+from app.core.observability import observe_span, set_span_output
+
 
 class JavaCloudError(RuntimeError):
     def __init__(self, operation: str, status_code: int | None = None) -> None:
@@ -67,13 +69,25 @@ class JavaAttendanceClient:
     async def _post(
         self, request_id: UUID, operation: str, payload: dict[str, Any]
     ) -> None:
-        try:
-            response = await self._client.post(
-                f"/api/v1/internal/face-check-in-scans/{request_id}/{operation}",
-                json=payload,
-            )
-            response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            raise JavaCloudError(operation, exc.response.status_code) from exc
-        except httpx.HTTPError as exc:
-            raise JavaCloudError(operation) from exc
+        with observe_span(
+            f"java_backend.attendance.{operation}",
+            as_type="span",
+            attributes={
+                "http.method": "POST",
+                "operation": operation,
+                "request_id": str(request_id),
+            },
+            # Payload may contain 512-d face embedding; scrub_sensitive_data redacts it automatically
+            input_data={"operation": operation, "deviceId": payload.get("deviceId")},
+        ) as span:
+            try:
+                response = await self._client.post(
+                    f"/api/v1/internal/face-check-in-scans/{request_id}/{operation}",
+                    json=payload,
+                )
+                response.raise_for_status()
+                set_span_output(span, {"status_code": response.status_code})
+            except httpx.HTTPStatusError as exc:
+                raise JavaCloudError(operation, exc.response.status_code) from exc
+            except httpx.HTTPError as exc:
+                raise JavaCloudError(operation) from exc

@@ -1,0 +1,32 @@
+
+# Conda base compatibility
+agentops==0.4.21
+packaging==24.2
+httpx==0.28.1
+wrapt==1.17.3
+psutil==7.0.0
+termcolor==2.4.0
+
+# Hugging Face compatibility
+datasets==5.2.0
+gradio-client==2.7.2
+huggingface-hub==2.5.0
+
+# Dependency audit compatibility
+nab==0.0.30
+nab-index==0.0.30
+nab-project==0.0.30
+nab-provider==0.0.30
+nab-resolver==0.0.30
+nab-markersets==0.0.30
+
+# Cài đặt thư viện dự án:
+# python -m pip install -r requirements.txt -c constraints-base.txt
+
+
+# Cài đặt thư viện phục vụ phát triển:
+# python -m pip install -r requirements-dev.txt -c constraints-base.txt
+
+
+# Kiểm tra xung đột:
+# python -m pip check

@@ -1,0 +1,3514 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://taeklink.vn/a2ui/catalogs/tbot-generative-ui/v1/catalog.json",
+  "catalogId": "https://taeklink.vn/a2ui/catalogs/tbot-generative-ui/v1/catalog.json",
+  "protocolVersion": "1.0",
+  "title": "TBot Generative UI Catalog",
+  "description": "A2UI custom catalog for the trusted TBot React renderer. All components map to the frontend Component Registry; the agent must never generate HTML, CSS, JavaScript, React, or arbitrary action code.",
+  "instructions": "Use the smallest component that solves the user's task. Prefer markdown or quick_replies for simple questions; use forms only for related multi-field input. Never emit unsupported components, executable code, untrusted URLs, or sensitive actions. Use layout containers only when grouping is meaningful. Submit values only after user activation.",
+  "components": {
+    "text_input": {
+      "type": "object",
+      "description": "Nhập một chuỗi ngắn; dùng cho một câu trả lời hoặc tên.",
+      "properties": {
+        "component": {
+          "const": "text_input"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "placeholder": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "defaultValue": {
+          "description": "Giá trị ban đầu. Kiểu phải phù hợp component.",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "helperText": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "maxLength": {
+          "type": "number",
+          "minimum": 0
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "textarea": {
+      "type": "object",
+      "description": "Nhập nội dung nhiều dòng; dùng khi câu trả lời cần diễn giải.",
+      "properties": {
+        "component": {
+          "const": "textarea"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "placeholder": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "defaultValue": {
+          "description": "Giá trị ban đầu. Kiểu phải phù hợp component.",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "helperText": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "rows": {
+          "$ref": "#/$defs/Items"
+        },
+        "maxLength": {
+          "type": "number",
+          "minimum": 0
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "number_input": {
+      "type": "object",
+      "description": "Nhập số có giới hạn và đơn vị.",
+      "properties": {
+        "component": {
+          "const": "number_input"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "placeholder": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "defaultValue": {
+          "description": "Giá trị ban đầu. Kiểu phải phù hợp component.",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "min": {
+          "type": "number",
+          "minimum": 0
+        },
+        "max": {
+          "type": "number",
+          "minimum": 0
+        },
+        "step": {
+          "type": "number",
+          "minimum": 0
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "helperText": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "phone_input": {
+      "type": "object",
+      "description": "Nhập số điện thoại; backend phải xác thực theo chính sách quốc gia.",
+      "properties": {
+        "component": {
+          "const": "phone_input"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "placeholder": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "defaultValue": {
+          "description": "Giá trị ban đầu. Kiểu phải phù hợp component.",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "countryCode": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "helperText": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "email_input": {
+      "type": "object",
+      "description": "Nhập email; chỉ dùng khi cần liên hệ.",
+      "properties": {
+        "component": {
+          "const": "email_input"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "placeholder": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "defaultValue": {
+          "description": "Giá trị ban đầu. Kiểu phải phù hợp component.",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "helperText": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "date_picker": {
+      "type": "object",
+      "description": "Chọn một ngày trong giới hạn min/max.",
+      "properties": {
+        "component": {
+          "const": "date_picker"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "defaultValue": {
+          "description": "Giá trị ban đầu. Kiểu phải phù hợp component.",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "min": {
+          "type": "number",
+          "minimum": 0
+        },
+        "max": {
+          "type": "number",
+          "minimum": 0
+        },
+        "helperText": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "time_picker": {
+      "type": "object",
+      "description": "Chọn giờ và phút.",
+      "properties": {
+        "component": {
+          "const": "time_picker"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "defaultValue": {
+          "description": "Giá trị ban đầu. Kiểu phải phù hợp component.",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "min": {
+          "type": "number",
+          "minimum": 0
+        },
+        "max": {
+          "type": "number",
+          "minimum": 0
+        },
+        "step": {
+          "type": "number",
+          "minimum": 0
+        },
+        "helperText": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "date_range_picker": {
+      "type": "object",
+      "description": "Chọn ngày bắt đầu và kết thúc.",
+      "properties": {
+        "component": {
+          "const": "date_range_picker"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "min": {
+          "type": "number",
+          "minimum": 0
+        },
+        "max": {
+          "type": "number",
+          "minimum": 0
+        },
+        "helperText": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "file_upload": {
+      "type": "object",
+      "description": "Chọn một tệp; upload thật phải dùng adapter backend.",
+      "properties": {
+        "component": {
+          "const": "file_upload"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "accept": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "maxSizeBytes": {
+          "type": "number",
+          "minimum": 0
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "helperText": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "image_upload": {
+      "type": "object",
+      "description": "Chọn và xem trước ảnh; upload thật phải dùng adapter backend.",
+      "properties": {
+        "component": {
+          "const": "image_upload"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "accept": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "maxSizeBytes": {
+          "type": "number",
+          "minimum": 0
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "helperText": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "radio_group": {
+      "type": "object",
+      "description": "Chọn chính xác một phương án từ danh sách ngắn.",
+      "properties": {
+        "component": {
+          "const": "radio_group"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "options": {
+          "$ref": "#/$defs/Items"
+        },
+        "defaultValue": {
+          "description": "Giá trị ban đầu. Kiểu phải phù hợp component.",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "checkbox_group": {
+      "type": "object",
+      "description": "Chọn một hoặc nhiều phương án; dùng khi các lựa chọn độc lập.",
+      "properties": {
+        "component": {
+          "const": "checkbox_group"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "options": {
+          "$ref": "#/$defs/Items"
+        },
+        "defaultValue": {
+          "description": "Giá trị ban đầu. Kiểu phải phù hợp component.",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "minSelections": {
+          "type": "number",
+          "minimum": 0
+        },
+        "maxSelections": {
+          "type": "number",
+          "minimum": 0
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "dropdown": {
+      "type": "object",
+      "description": "Chọn một giá trị từ danh sách, phù hợp khi ít không gian.",
+      "properties": {
+        "component": {
+          "const": "dropdown"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "placeholder": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "options": {
+          "$ref": "#/$defs/Items"
+        },
+        "defaultValue": {
+          "description": "Giá trị ban đầu. Kiểu phải phù hợp component.",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "multi_select": {
+      "type": "object",
+      "description": "Chọn nhiều giá trị từ danh sách.",
+      "properties": {
+        "component": {
+          "const": "multi_select"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "placeholder": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "options": {
+          "$ref": "#/$defs/Items"
+        },
+        "defaultValue": {
+          "description": "Giá trị ban đầu. Kiểu phải phù hợp component.",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "minSelections": {
+          "type": "number",
+          "minimum": 0
+        },
+        "maxSelections": {
+          "type": "number",
+          "minimum": 0
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "segmented_control": {
+      "type": "object",
+      "description": "Chọn một trong ít phương án cùng cấp.",
+      "properties": {
+        "component": {
+          "const": "segmented_control"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "options": {
+          "$ref": "#/$defs/Items"
+        },
+        "defaultValue": {
+          "description": "Giá trị ban đầu. Kiểu phải phù hợp component.",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "toggle_switch": {
+      "type": "object",
+      "description": "Bật/tắt một thiết lập boolean.",
+      "properties": {
+        "component": {
+          "const": "toggle_switch"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "defaultValue": {
+          "description": "Giá trị ban đầu. Kiểu phải phù hợp component.",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "disabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "slider": {
+      "type": "object",
+      "description": "Chọn một số trên dải liên tục.",
+      "properties": {
+        "component": {
+          "const": "slider"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "min": {
+          "type": "number",
+          "minimum": 0
+        },
+        "max": {
+          "type": "number",
+          "minimum": 0
+        },
+        "step": {
+          "type": "number",
+          "minimum": 0
+        },
+        "defaultValue": {
+          "description": "Giá trị ban đầu. Kiểu phải phù hợp component.",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "range_slider": {
+      "type": "object",
+      "description": "Chọn một khoảng số; renderer hiện hỗ trợ adapter range.",
+      "properties": {
+        "component": {
+          "const": "range_slider"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "min": {
+          "type": "number",
+          "minimum": 0
+        },
+        "max": {
+          "type": "number",
+          "minimum": 0
+        },
+        "step": {
+          "type": "number",
+          "minimum": 0
+        },
+        "defaultValue": {
+          "description": "Giá trị ban đầu. Kiểu phải phù hợp component.",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "selectable_card_group": {
+      "type": "object",
+      "description": "Chọn card giàu thông tin, dùng ít lựa chọn.",
+      "properties": {
+        "component": {
+          "const": "selectable_card_group"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "options": {
+          "$ref": "#/$defs/Items"
+        },
+        "multiple": {
+          "type": "boolean"
+        },
+        "defaultValue": {
+          "description": "Giá trị ban đầu. Kiểu phải phù hợp component.",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "rating": {
+      "type": "object",
+      "description": "Đánh giá bằng sao hoặc thang điểm.",
+      "properties": {
+        "component": {
+          "const": "rating"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "max": {
+          "type": "number",
+          "minimum": 0
+        },
+        "defaultValue": {
+          "description": "Giá trị ban đầu. Kiểu phải phù hợp component.",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "object"
+            }
+          ]
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "quick_replies": {
+      "type": "object",
+      "description": "Các phản hồi ngắn có thể gửi ngay khi chọn.",
+      "properties": {
+        "component": {
+          "const": "quick_replies"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "options": {
+          "$ref": "#/$defs/Items"
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "action_button": {
+      "type": "object",
+      "description": "Gửi action đã được allow-list sau thao tác người dùng.",
+      "properties": {
+        "component": {
+          "const": "action_button"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "variant": {
+          "type": "string",
+          "enum": [
+            "primary",
+            "secondary",
+            "outline",
+            "ghost"
+          ]
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "actionId": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "payload": {
+          "type": "object",
+          "description": "Dữ liệu opaque, backend phải validate theo actionId.",
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "button_group": {
+      "type": "object",
+      "description": "Nhóm action có liên quan.",
+      "properties": {
+        "component": {
+          "const": "button_group"
+        },
+        "actions": {
+          "$ref": "#/$defs/Items"
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "cta_card": {
+      "type": "object",
+      "description": "Card kêu gọi hành động rõ ràng.",
+      "properties": {
+        "component": {
+          "const": "cta_card"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "imageUrl": {
+          "$ref": "#/$defs/SafeUrl"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "actionId": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "payload": {
+          "type": "object",
+          "description": "Dữ liệu opaque, backend phải validate theo actionId.",
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "link_button": {
+      "type": "object",
+      "description": "Mở URL HTTP(S) đã hợp lệ; không thực hiện tác vụ nhạy cảm tự động.",
+      "properties": {
+        "component": {
+          "const": "link_button"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "url": {
+          "$ref": "#/$defs/SafeUrl"
+        },
+        "variant": {
+          "type": "string",
+          "enum": [
+            "primary",
+            "secondary",
+            "outline",
+            "ghost"
+          ]
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "confirmation": {
+      "type": "object",
+      "description": "Yêu cầu người dùng xác nhận hoặc hủy hành động.",
+      "properties": {
+        "component": {
+          "const": "confirmation"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "confirmLabel": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "cancelLabel": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "payload": {
+          "type": "object",
+          "description": "Dữ liệu opaque, backend phải validate theo actionId.",
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "feedback": {
+      "type": "object",
+      "description": "Thu thập phản hồi nhanh tích cực/tiêu cực.",
+      "properties": {
+        "component": {
+          "const": "feedback"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "form": {
+      "type": "object",
+      "description": "Nhóm field con và gửi một lần khi người dùng xác nhận.",
+      "properties": {
+        "component": {
+          "const": "form"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "resetLabel": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "loading": {
+          "type": "boolean"
+        },
+        "submitted": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedChildren": [
+        "text_input",
+        "textarea",
+        "number_input",
+        "phone_input",
+        "email_input",
+        "date_picker",
+        "time_picker",
+        "date_range_picker",
+        "file_upload",
+        "image_upload",
+        "radio_group",
+        "checkbox_group",
+        "dropdown",
+        "multi_select",
+        "segmented_control",
+        "toggle_switch",
+        "slider",
+        "range_slider",
+        "selectable_card_group",
+        "rating",
+        "quick_replies",
+        "action_button",
+        "button_group",
+        "cta_card",
+        "link_button",
+        "confirmation",
+        "feedback",
+        "form",
+        "multi_step_form",
+        "search_input",
+        "info_card",
+        "card_list",
+        "card_grid",
+        "carousel",
+        "accordion",
+        "tabs",
+        "badge",
+        "alert",
+        "key_value_list",
+        "stat_card",
+        "comparison_table",
+        "timeline",
+        "stepper",
+        "progress_bar",
+        "data_table",
+        "bar_chart",
+        "line_chart",
+        "pie_chart",
+        "donut_chart",
+        "area_chart",
+        "calendar",
+        "schedule_list",
+        "map",
+        "image",
+        "image_gallery",
+        "video",
+        "audio",
+        "file_card",
+        "link_preview",
+        "section",
+        "stack",
+        "grid",
+        "divider",
+        "markdown",
+        "code_block",
+        "form_field"
+      ]
+    },
+    "multi_step_form": {
+      "type": "object",
+      "description": "Biểu mẫu theo bước; chỉ dùng khi một form đơn bước không đủ.",
+      "properties": {
+        "component": {
+          "const": "multi_step_form"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "currentStep": {
+          "type": "number",
+          "minimum": 0
+        },
+        "totalSteps": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedChildren": [
+        "text_input",
+        "textarea",
+        "number_input",
+        "phone_input",
+        "email_input",
+        "date_picker",
+        "time_picker",
+        "date_range_picker",
+        "file_upload",
+        "image_upload",
+        "radio_group",
+        "checkbox_group",
+        "dropdown",
+        "multi_select",
+        "segmented_control",
+        "toggle_switch",
+        "slider",
+        "range_slider",
+        "selectable_card_group",
+        "rating",
+        "quick_replies",
+        "action_button",
+        "button_group",
+        "cta_card",
+        "link_button",
+        "confirmation",
+        "feedback",
+        "form",
+        "multi_step_form",
+        "search_input",
+        "info_card",
+        "card_list",
+        "card_grid",
+        "carousel",
+        "accordion",
+        "tabs",
+        "badge",
+        "alert",
+        "key_value_list",
+        "stat_card",
+        "comparison_table",
+        "timeline",
+        "stepper",
+        "progress_bar",
+        "data_table",
+        "bar_chart",
+        "line_chart",
+        "pie_chart",
+        "donut_chart",
+        "area_chart",
+        "calendar",
+        "schedule_list",
+        "map",
+        "image",
+        "image_gallery",
+        "video",
+        "audio",
+        "file_card",
+        "link_preview",
+        "section",
+        "stack",
+        "grid",
+        "divider",
+        "markdown",
+        "code_block",
+        "form_field"
+      ]
+    },
+    "search_input": {
+      "type": "object",
+      "description": "Tìm kiếm hoặc lọc danh sách; debounce ở frontend.",
+      "properties": {
+        "component": {
+          "const": "search_input"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "placeholder": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "defaultValue": {
+          "description": "Giá trị ban đầu. Kiểu phải phù hợp component.",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "helperText": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "suggestions": {
+          "$ref": "#/$defs/Items"
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "info_card": {
+      "type": "object",
+      "description": "Hiển thị một mẩu thông tin cô đọng.",
+      "properties": {
+        "component": {
+          "const": "info_card"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "imageUrl": {
+          "$ref": "#/$defs/SafeUrl"
+        },
+        "icon": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "metadata": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "card_list": {
+      "type": "object",
+      "description": "Danh sách card theo chiều dọc hoặc ngang.",
+      "properties": {
+        "component": {
+          "const": "card_list"
+        },
+        "items": {
+          "$ref": "#/$defs/Items"
+        },
+        "orientation": {
+          "type": "string",
+          "enum": [
+            "vertical",
+            "horizontal"
+          ]
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "card_grid": {
+      "type": "object",
+      "description": "Grid card responsive.",
+      "properties": {
+        "component": {
+          "const": "card_grid"
+        },
+        "items": {
+          "$ref": "#/$defs/Items"
+        },
+        "columns": {
+          "$ref": "#/$defs/Columns"
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "carousel": {
+      "type": "object",
+      "description": "Dải card cuộn ngang độc lập.",
+      "properties": {
+        "component": {
+          "const": "carousel"
+        },
+        "items": {
+          "$ref": "#/$defs/Items"
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "accordion": {
+      "type": "object",
+      "description": "Thu gọn nội dung phụ để giảm tải nhận thức.",
+      "properties": {
+        "component": {
+          "const": "accordion"
+        },
+        "items": {
+          "$ref": "#/$defs/Items"
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "tabs": {
+      "type": "object",
+      "description": "Chia nội dung cùng cấp thành các tab.",
+      "properties": {
+        "component": {
+          "const": "tabs"
+        },
+        "items": {
+          "$ref": "#/$defs/Items"
+        },
+        "defaultValue": {
+          "description": "Giá trị ban đầu. Kiểu phải phù hợp component.",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "object"
+            }
+          ]
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "badge": {
+      "type": "object",
+      "description": "Nhãn trạng thái ngắn.",
+      "properties": {
+        "component": {
+          "const": "badge"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "tone": {
+          "type": "string",
+          "enum": [
+            "info",
+            "success",
+            "warning",
+            "error",
+            "brand",
+            "neutral"
+          ]
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "alert": {
+      "type": "object",
+      "description": "Thông báo info/success/warning/error cần được chú ý.",
+      "properties": {
+        "component": {
+          "const": "alert"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "tone": {
+          "type": "string",
+          "enum": [
+            "info",
+            "success",
+            "warning",
+            "error",
+            "brand",
+            "neutral"
+          ]
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "key_value_list": {
+      "type": "object",
+      "description": "Hiển thị thuộc tính và giá trị.",
+      "properties": {
+        "component": {
+          "const": "key_value_list"
+        },
+        "items": {
+          "$ref": "#/$defs/Items"
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "stat_card": {
+      "type": "object",
+      "description": "Nêu một chỉ số quan trọng và xu hướng.",
+      "properties": {
+        "component": {
+          "const": "stat_card"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "value": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Phần trăm hoặc giá trị hiện tại."
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "trend": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "comparison_table": {
+      "type": "object",
+      "description": "So sánh nhiều thực thể theo tiêu chí; cuộn ngang độc lập.",
+      "properties": {
+        "component": {
+          "const": "comparison_table"
+        },
+        "columns": {
+          "$ref": "#/$defs/Columns"
+        },
+        "rows": {
+          "$ref": "#/$defs/Items"
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "timeline": {
+      "type": "object",
+      "description": "Trình bày sự kiện theo thời gian.",
+      "properties": {
+        "component": {
+          "const": "timeline"
+        },
+        "items": {
+          "$ref": "#/$defs/Items"
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "stepper": {
+      "type": "object",
+      "description": "Cho biết các bước và tiến độ quy trình.",
+      "properties": {
+        "component": {
+          "const": "stepper"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "current": {
+          "type": "number",
+          "minimum": 0
+        },
+        "totalSteps": {
+          "type": "number",
+          "minimum": 0
+        },
+        "value": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Phần trăm hoặc giá trị hiện tại."
+        },
+        "items": {
+          "$ref": "#/$defs/Items"
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "progress_bar": {
+      "type": "object",
+      "description": "Hiển thị tiến độ 0-100.",
+      "properties": {
+        "component": {
+          "const": "progress_bar"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "value": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Phần trăm hoặc giá trị hiện tại."
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "data_table": {
+      "type": "object",
+      "description": "Bảng dữ liệu; phải giữ cuộn ngang bên trong chat.",
+      "properties": {
+        "component": {
+          "const": "data_table"
+        },
+        "columns": {
+          "$ref": "#/$defs/Columns"
+        },
+        "rows": {
+          "$ref": "#/$defs/Items"
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "bar_chart": {
+      "type": "object",
+      "description": "Biểu đồ cột cho các nhóm dữ liệu.",
+      "properties": {
+        "component": {
+          "const": "bar_chart"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "data": {
+          "$ref": "#/$defs/Items"
+        },
+        "xKey": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "yKey": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "line_chart": {
+      "type": "object",
+      "description": "Biểu đồ đường cho chuỗi thời gian.",
+      "properties": {
+        "component": {
+          "const": "line_chart"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "data": {
+          "$ref": "#/$defs/Items"
+        },
+        "xKey": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "yKey": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "pie_chart": {
+      "type": "object",
+      "description": "Biểu đồ tròn cho tỉ trọng ít nhóm.",
+      "properties": {
+        "component": {
+          "const": "pie_chart"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "data": {
+          "$ref": "#/$defs/Items"
+        },
+        "xKey": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "yKey": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "donut_chart": {
+      "type": "object",
+      "description": "Biểu đồ vòng cho tỉ trọng ít nhóm.",
+      "properties": {
+        "component": {
+          "const": "donut_chart"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "data": {
+          "$ref": "#/$defs/Items"
+        },
+        "xKey": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "yKey": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "area_chart": {
+      "type": "object",
+      "description": "Biểu đồ vùng cho xu hướng và mức độ.",
+      "properties": {
+        "component": {
+          "const": "area_chart"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "data": {
+          "$ref": "#/$defs/Items"
+        },
+        "xKey": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "yKey": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "calendar": {
+      "type": "object",
+      "description": "Lịch với các sự kiện theo ngày.",
+      "properties": {
+        "component": {
+          "const": "calendar"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "events": {
+          "$ref": "#/$defs/Items"
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "schedule_list": {
+      "type": "object",
+      "description": "Danh sách lịch có ngày, giờ, địa điểm.",
+      "properties": {
+        "component": {
+          "const": "schedule_list"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "items": {
+          "$ref": "#/$defs/Items"
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "map": {
+      "type": "object",
+      "description": "Placeholder bản đồ chỉ hoạt động sau khi Map adapter được cấu hình.",
+      "properties": {
+        "component": {
+          "const": "map"
+        },
+        "fallbackText": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "markers": {
+          "$ref": "#/$defs/Items"
+        },
+        "provider": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "image": {
+      "type": "object",
+      "description": "Hiển thị ảnh HTTP(S), có thể mở lớn tại client.",
+      "properties": {
+        "component": {
+          "const": "image"
+        },
+        "src": {
+          "$ref": "#/$defs/SafeUrl"
+        },
+        "alt": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "image_gallery": {
+      "type": "object",
+      "description": "Hiển thị bộ ảnh dạng lưới.",
+      "properties": {
+        "component": {
+          "const": "image_gallery"
+        },
+        "images": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SafeUrl"
+          },
+          "maxItems": 24
+        },
+        "alt": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "video": {
+      "type": "object",
+      "description": "Phát video từ nguồn HTTP(S) được cho phép.",
+      "properties": {
+        "component": {
+          "const": "video"
+        },
+        "src": {
+          "$ref": "#/$defs/SafeUrl"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "poster": {
+          "$ref": "#/$defs/SafeUrl"
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "audio": {
+      "type": "object",
+      "description": "Phát âm thanh từ nguồn HTTP(S) được cho phép.",
+      "properties": {
+        "component": {
+          "const": "audio"
+        },
+        "src": {
+          "$ref": "#/$defs/SafeUrl"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "file_card": {
+      "type": "object",
+      "description": "Hiển thị thông tin tệp cùng liên kết mở/tải xuống nếu được phép.",
+      "properties": {
+        "component": {
+          "const": "file_card"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "url": {
+          "$ref": "#/$defs/SafeUrl"
+        },
+        "metadata": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "link_preview": {
+      "type": "object",
+      "description": "Hiển thị preview URL do backend đã trích xuất.",
+      "properties": {
+        "component": {
+          "const": "link_preview"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "url": {
+          "$ref": "#/$defs/SafeUrl"
+        },
+        "thumbnailUrl": {
+          "$ref": "#/$defs/SafeUrl"
+        },
+        "metadata": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "section": {
+      "type": "object",
+      "description": "Nhóm component liên quan có tiêu đề.",
+      "properties": {
+        "component": {
+          "const": "section"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedChildren": [
+        "text_input",
+        "textarea",
+        "number_input",
+        "phone_input",
+        "email_input",
+        "date_picker",
+        "time_picker",
+        "date_range_picker",
+        "file_upload",
+        "image_upload",
+        "radio_group",
+        "checkbox_group",
+        "dropdown",
+        "multi_select",
+        "segmented_control",
+        "toggle_switch",
+        "slider",
+        "range_slider",
+        "selectable_card_group",
+        "rating",
+        "quick_replies",
+        "action_button",
+        "button_group",
+        "cta_card",
+        "link_button",
+        "confirmation",
+        "feedback",
+        "form",
+        "multi_step_form",
+        "search_input",
+        "info_card",
+        "card_list",
+        "card_grid",
+        "carousel",
+        "accordion",
+        "tabs",
+        "badge",
+        "alert",
+        "key_value_list",
+        "stat_card",
+        "comparison_table",
+        "timeline",
+        "stepper",
+        "progress_bar",
+        "data_table",
+        "bar_chart",
+        "line_chart",
+        "pie_chart",
+        "donut_chart",
+        "area_chart",
+        "calendar",
+        "schedule_list",
+        "map",
+        "image",
+        "image_gallery",
+        "video",
+        "audio",
+        "file_card",
+        "link_preview",
+        "section",
+        "stack",
+        "grid",
+        "divider",
+        "markdown",
+        "code_block",
+        "form_field"
+      ]
+    },
+    "stack": {
+      "type": "object",
+      "description": "Xếp các component con theo chiều dọc.",
+      "properties": {
+        "component": {
+          "const": "stack"
+        },
+        "gap": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedChildren": [
+        "text_input",
+        "textarea",
+        "number_input",
+        "phone_input",
+        "email_input",
+        "date_picker",
+        "time_picker",
+        "date_range_picker",
+        "file_upload",
+        "image_upload",
+        "radio_group",
+        "checkbox_group",
+        "dropdown",
+        "multi_select",
+        "segmented_control",
+        "toggle_switch",
+        "slider",
+        "range_slider",
+        "selectable_card_group",
+        "rating",
+        "quick_replies",
+        "action_button",
+        "button_group",
+        "cta_card",
+        "link_button",
+        "confirmation",
+        "feedback",
+        "form",
+        "multi_step_form",
+        "search_input",
+        "info_card",
+        "card_list",
+        "card_grid",
+        "carousel",
+        "accordion",
+        "tabs",
+        "badge",
+        "alert",
+        "key_value_list",
+        "stat_card",
+        "comparison_table",
+        "timeline",
+        "stepper",
+        "progress_bar",
+        "data_table",
+        "bar_chart",
+        "line_chart",
+        "pie_chart",
+        "donut_chart",
+        "area_chart",
+        "calendar",
+        "schedule_list",
+        "map",
+        "image",
+        "image_gallery",
+        "video",
+        "audio",
+        "file_card",
+        "link_preview",
+        "section",
+        "stack",
+        "grid",
+        "divider",
+        "markdown",
+        "code_block",
+        "form_field"
+      ]
+    },
+    "grid": {
+      "type": "object",
+      "description": "Sắp component con theo lưới responsive.",
+      "properties": {
+        "component": {
+          "const": "grid"
+        },
+        "columns": {
+          "$ref": "#/$defs/Columns"
+        },
+        "gap": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedChildren": [
+        "text_input",
+        "textarea",
+        "number_input",
+        "phone_input",
+        "email_input",
+        "date_picker",
+        "time_picker",
+        "date_range_picker",
+        "file_upload",
+        "image_upload",
+        "radio_group",
+        "checkbox_group",
+        "dropdown",
+        "multi_select",
+        "segmented_control",
+        "toggle_switch",
+        "slider",
+        "range_slider",
+        "selectable_card_group",
+        "rating",
+        "quick_replies",
+        "action_button",
+        "button_group",
+        "cta_card",
+        "link_button",
+        "confirmation",
+        "feedback",
+        "form",
+        "multi_step_form",
+        "search_input",
+        "info_card",
+        "card_list",
+        "card_grid",
+        "carousel",
+        "accordion",
+        "tabs",
+        "badge",
+        "alert",
+        "key_value_list",
+        "stat_card",
+        "comparison_table",
+        "timeline",
+        "stepper",
+        "progress_bar",
+        "data_table",
+        "bar_chart",
+        "line_chart",
+        "pie_chart",
+        "donut_chart",
+        "area_chart",
+        "calendar",
+        "schedule_list",
+        "map",
+        "image",
+        "image_gallery",
+        "video",
+        "audio",
+        "file_card",
+        "link_preview",
+        "section",
+        "stack",
+        "grid",
+        "divider",
+        "markdown",
+        "code_block",
+        "form_field"
+      ]
+    },
+    "divider": {
+      "type": "object",
+      "description": "Ngăn cách các nhóm nội dung.",
+      "properties": {
+        "component": {
+          "const": "divider"
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "markdown": {
+      "type": "object",
+      "description": "Render Markdown đã được sanitize; không chứa HTML hay script.",
+      "properties": {
+        "component": {
+          "const": "markdown"
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "code_block": {
+      "type": "object",
+      "description": "Hiển thị code với copy và cuộn ngang riêng.",
+      "properties": {
+        "component": {
+          "const": "code_block"
+        },
+        "code": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "language": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ]
+    },
+    "form_field": {
+      "type": "object",
+      "description": "Wrapper nội bộ cho label, help và lỗi validation.",
+      "properties": {
+        "component": {
+          "const": "form_field"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "helperText": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "error": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "additionalProperties": false,
+      "allowedChildren": [
+        "text_input",
+        "textarea",
+        "number_input",
+        "phone_input",
+        "email_input",
+        "date_picker",
+        "time_picker",
+        "date_range_picker",
+        "file_upload",
+        "image_upload",
+        "radio_group",
+        "checkbox_group",
+        "dropdown",
+        "multi_select",
+        "segmented_control",
+        "toggle_switch",
+        "slider",
+        "range_slider",
+        "selectable_card_group",
+        "rating",
+        "quick_replies",
+        "action_button",
+        "button_group",
+        "cta_card",
+        "link_button",
+        "confirmation",
+        "feedback",
+        "form",
+        "multi_step_form",
+        "search_input",
+        "info_card",
+        "card_list",
+        "card_grid",
+        "carousel",
+        "accordion",
+        "tabs",
+        "badge",
+        "alert",
+        "key_value_list",
+        "stat_card",
+        "comparison_table",
+        "timeline",
+        "stepper",
+        "progress_bar",
+        "data_table",
+        "bar_chart",
+        "line_chart",
+        "pie_chart",
+        "donut_chart",
+        "area_chart",
+        "calendar",
+        "schedule_list",
+        "map",
+        "image",
+        "image_gallery",
+        "video",
+        "audio",
+        "file_card",
+        "link_preview",
+        "section",
+        "stack",
+        "grid",
+        "divider",
+        "markdown",
+        "code_block",
+        "form_field"
+      ]
+    }
+  },
+  "$defs": {
+    "SafeUrl": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https?://",
+      "description": "Absolute HTTP(S) URL. The renderer rejects all other protocols."
+    },
+    "Option": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 800
+        },
+        "imageUrl": {
+          "$ref": "#/$defs/SafeUrl"
+        },
+        "disabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "label",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "DataRow": {
+      "type": "object",
+      "additionalProperties": {
+        "type": [
+          "string",
+          "number",
+          "boolean",
+          "null"
+        ]
+      }
+    },
+    "Column": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "align": {
+          "type": "string",
+          "enum": [
+            "left",
+            "center",
+            "right"
+          ]
+        }
+      },
+      "required": [
+        "key",
+        "label"
+      ],
+      "additionalProperties": false
+    },
+    "Items": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/Option"
+          },
+          {
+            "$ref": "#/$defs/DataRow"
+          }
+        ]
+      },
+      "maxItems": 100
+    },
+    "Columns": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Column"
+      },
+      "minItems": 1,
+      "maxItems": 20
+    },
+    "anyComponent": {
+      "oneOf": [
+        {
+          "$ref": "#/components/text_input"
+        },
+        {
+          "$ref": "#/components/textarea"
+        },
+        {
+          "$ref": "#/components/number_input"
+        },
+        {
+          "$ref": "#/components/phone_input"
+        },
+        {
+          "$ref": "#/components/email_input"
+        },
+        {
+          "$ref": "#/components/date_picker"
+        },
+        {
+          "$ref": "#/components/time_picker"
+        },
+        {
+          "$ref": "#/components/date_range_picker"
+        },
+        {
+          "$ref": "#/components/file_upload"
+        },
+        {
+          "$ref": "#/components/image_upload"
+        },
+        {
+          "$ref": "#/components/radio_group"
+        },
+        {
+          "$ref": "#/components/checkbox_group"
+        },
+        {
+          "$ref": "#/components/dropdown"
+        },
+        {
+          "$ref": "#/components/multi_select"
+        },
+        {
+          "$ref": "#/components/segmented_control"
+        },
+        {
+          "$ref": "#/components/toggle_switch"
+        },
+        {
+          "$ref": "#/components/slider"
+        },
+        {
+          "$ref": "#/components/range_slider"
+        },
+        {
+          "$ref": "#/components/selectable_card_group"
+        },
+        {
+          "$ref": "#/components/rating"
+        },
+        {
+          "$ref": "#/components/quick_replies"
+        },
+        {
+          "$ref": "#/components/action_button"
+        },
+        {
+          "$ref": "#/components/button_group"
+        },
+        {
+          "$ref": "#/components/cta_card"
+        },
+        {
+          "$ref": "#/components/link_button"
+        },
+        {
+          "$ref": "#/components/confirmation"
+        },
+        {
+          "$ref": "#/components/feedback"
+        },
+        {
+          "$ref": "#/components/form"
+        },
+        {
+          "$ref": "#/components/multi_step_form"
+        },
+        {
+          "$ref": "#/components/search_input"
+        },
+        {
+          "$ref": "#/components/info_card"
+        },
+        {
+          "$ref": "#/components/card_list"
+        },
+        {
+          "$ref": "#/components/card_grid"
+        },
+        {
+          "$ref": "#/components/carousel"
+        },
+        {
+          "$ref": "#/components/accordion"
+        },
+        {
+          "$ref": "#/components/tabs"
+        },
+        {
+          "$ref": "#/components/badge"
+        },
+        {
+          "$ref": "#/components/alert"
+        },
+        {
+          "$ref": "#/components/key_value_list"
+        },
+        {
+          "$ref": "#/components/stat_card"
+        },
+        {
+          "$ref": "#/components/comparison_table"
+        },
+        {
+          "$ref": "#/components/timeline"
+        },
+        {
+          "$ref": "#/components/stepper"
+        },
+        {
+          "$ref": "#/components/progress_bar"
+        },
+        {
+          "$ref": "#/components/data_table"
+        },
+        {
+          "$ref": "#/components/bar_chart"
+        },
+        {
+          "$ref": "#/components/line_chart"
+        },
+        {
+          "$ref": "#/components/pie_chart"
+        },
+        {
+          "$ref": "#/components/donut_chart"
+        },
+        {
+          "$ref": "#/components/area_chart"
+        },
+        {
+          "$ref": "#/components/calendar"
+        },
+        {
+          "$ref": "#/components/schedule_list"
+        },
+        {
+          "$ref": "#/components/map"
+        },
+        {
+          "$ref": "#/components/image"
+        },
+        {
+          "$ref": "#/components/image_gallery"
+        },
+        {
+          "$ref": "#/components/video"
+        },
+        {
+          "$ref": "#/components/audio"
+        },
+        {
+          "$ref": "#/components/file_card"
+        },
+        {
+          "$ref": "#/components/link_preview"
+        },
+        {
+          "$ref": "#/components/section"
+        },
+        {
+          "$ref": "#/components/stack"
+        },
+        {
+          "$ref": "#/components/grid"
+        },
+        {
+          "$ref": "#/components/divider"
+        },
+        {
+          "$ref": "#/components/markdown"
+        },
+        {
+          "$ref": "#/components/code_block"
+        },
+        {
+          "$ref": "#/components/form_field"
+        }
+      ],
+      "discriminator": {
+        "propertyName": "component"
+      }
+    },
+    "anyFunction": {
+      "not": {}
+    }
+  }
+}

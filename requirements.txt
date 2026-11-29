@@ -1,47 +1,82 @@
-# Core Framework
-fastapi~=0.135.1
-uvicorn[standard]~=0.41.0
-pydantic>=2.11.0,<3.0.0
-pydantic-settings~=2.13.1
 
-# Database & Migrations
-sqlalchemy~=2.0.38
-asyncpg~=0.30.0
-alembic~=1.17.0
+# ==========================================
+# AI Agent & LLM
+# ==========================================
+google-adk==2.15.1
+google-genai==2.34.0
+a2ui-agent-sdk==0.12.1
 
-# Graph Database
-neo4j~=6.0.3
+# ==========================================
+# Backend & API
+# ==========================================
+fastapi==0.165.0
+uvicorn==0.55.0
+pydantic==2.14.4
+pydantic-settings==2.16.3
+python-dotenv==1.2.4
+python-multipart==0.0.34
 
-# Document Processing & Ingestion
-python-docx~=1.2.0
-pypdf~=6.1.1
-python-multipart>=0.0.20
+# ==========================================
+# Database & Migration
+# ==========================================
+SQLAlchemy==2.1.9
+alembic==1.20.1
+asyncpg==0.32.0
 
-# Google AI & Agent Development Kit
-google-genai>=2.19,<3
-google-adk==2.10.0
+# ==========================================
+# GraphRAG & Knowledge Graph
+# ==========================================
+neo4j==6.4.1
 
-# Face Recognition & Computer Vision
-insightface~=0.7.3
-# CUDA 12.8 + cuDNN 9; install CUDA dependencies in the Conda environment.
-onnxruntime-gpu~=1.21.1
-numpy~=1.26.4
-opencv-python-headless~=4.10.0.84
+# ==========================================
+# HTTP Client
+# ==========================================
+httpx==0.28.1
+requests==2.34.2
 
-# Utilities & Networking
-httpx~=0.28.1
-python-dotenv~=1.1.0
-amqtt==0.11.4
-aio-pika~=9.5.5
-bcrypt~=4.2.1
+# ==========================================
+# Machine Learning & Semantic Validation
+# ==========================================
+numpy==2.5.5
+torch==2.15.0
+transformers==5.24.1
+huggingface-hub==2.5.0
 
-# Development & Testing
-pytest>=8.0.0
-pytest-asyncio>=0.24.0
-ruff>=0.9.0
+# ==========================================
+# Computer Vision & Face Recognition
+# ==========================================
+insightface==2.1
+onnxruntime==1.32.0
+opencv-python==5.1.0.95
 
-# Semantic Evidence Gate (NLI cross-encoder)
-transformers>=4.46
-torch>=2.4
-sentencepiece>=0.2.0
-protobuf>=4.25
+# ==========================================
+# IoT & Message Broker
+# ==========================================
+amqtt==0.12.2
+aio-pika==10.2.3
+
+# ==========================================
+# Security & Authentication
+# ==========================================
+bcrypt==5.0.0
+authlib==1.9.10
+
+# ==========================================
+# Observability & AI Agent Tracing
+# ==========================================
+langfuse==5.2.0
+openinference-instrumentation-google-adk==1.1.9
+
+# ==========================================
+# OpenTelemetry
+# ==========================================
+opentelemetry-api==1.45.2
+opentelemetry-sdk==1.45.2
+opentelemetry-exporter-otlp-proto-http==1.45.2
+opentelemetry-instrumentation==0.66b2
+opentelemetry-semantic-conventions==0.66b2
+
+# ==========================================
+# Runtime Dependencies
+# ==========================================
+watchdog==7.1.1

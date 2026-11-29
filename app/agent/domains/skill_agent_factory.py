@@ -11,6 +11,7 @@ from google.adk.tools.skill_toolset import SkillToolset
 from app.agent.adk.model_factory import create_model
 from app.agent.skills.local_skill_registry import LocalSkillRegistry
 from app.agent.skills.skill_loader import SkillDescriptor
+from app.generative_ui.instruction import compose_instruction
 
 SKILLS_ROOT = Path(__file__).resolve().parents[1] / "skills"
 
@@ -55,7 +56,7 @@ def create_skill_domain_agent(
         name=name,
         model=create_model(),
         description=description,
-        instruction=instruction,
+        instruction=compose_instruction(instruction),
         tools=[toolset],
     )
 

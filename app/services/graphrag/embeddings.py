@@ -16,6 +16,8 @@ from typing import Any, cast
 from google import genai
 from google.genai import types
 
+from app.core.observability import observe_span, set_span_output
+
 
 class EmbeddingError(RuntimeError):
     """Ngoại lệ xảy ra khi có lỗi trong quá trình tạo hoặc xử lý vector embedding."""
@@ -107,53 +109,64 @@ class GeminiEmbeddingProvider:
 
         result: list[list[float]] = []
 
-        # Chia nhỏ danh sách thành các batch để tránh vượt quá giới hạn payload của API
-        for start in range(0, len(cleaned), self.batch_size):
-            batch = cleaned[start : start + self.batch_size]
-            response = None
-            for attempt in range(3):
-                delay = self._next_request_at - time.monotonic()
-                if delay > 0:
-                    await asyncio.sleep(delay)
-                try:
-                    response = await self._client.aio.models.embed_content(
-                        model=self.model,
-                        contents=cast(Any, batch),
-                        config=types.EmbedContentConfig(
-                            task_type=task_type,
-                            output_dimensionality=self.dimension,
-                        ),
-                    )
-                    self._next_request_at = (
-                        time.monotonic() + self._min_request_interval_seconds
-                    )
-                    break
-                except Exception as exc:
-                    if "429" not in str(exc) or attempt == 2:
-                        raise EmbeddingError(
-                            f"Tạo embedding cho tác vụ {task_type} thất bại ({type(exc).__name__}): {exc}"
-                        ) from exc
-                    # ponytail: one process-wide client limiter is sufficient until
-                    # embeddings are generated concurrently across processes.
-                    self._next_request_at = time.monotonic() + 60
+        with observe_span(
+            "graphrag.embed",
+            as_type="span",
+            attributes={
+                "model": self.model,
+                "task_type": task_type,
+                "text_count": len(cleaned),
+                "dimension": self.dimension,
+            },
+        ) as span:
+            # Chia nhỏ danh sách thành các batch để tránh vượt quá giới hạn payload của API
+            for start in range(0, len(cleaned), self.batch_size):
+                batch = cleaned[start : start + self.batch_size]
+                response = None
+                for attempt in range(3):
+                    delay = self._next_request_at - time.monotonic()
+                    if delay > 0:
+                        await asyncio.sleep(delay)
+                    try:
+                        response = await self._client.aio.models.embed_content(
+                            model=self.model,
+                            contents=cast(Any, batch),
+                            config=types.EmbedContentConfig(
+                                task_type=task_type,
+                                output_dimensionality=self.dimension,
+                            ),
+                        )
+                        self._next_request_at = (
+                            time.monotonic() + self._min_request_interval_seconds
+                        )
+                        break
+                    except Exception as exc:
+                        if "429" not in str(exc) or attempt == 2:
+                            raise EmbeddingError(
+                                f"Tạo embedding cho tác vụ {task_type} thất bại ({type(exc).__name__}): {exc}"
+                            ) from exc
+                        # ponytail: one process-wide client limiter is sufficient until
+                        # embeddings are generated concurrently across processes.
+                        self._next_request_at = time.monotonic() + 60
 
-            if response is None:
-                raise EmbeddingError("Không nhận được phản hồi embedding từ API.")
-            embeddings = response.embeddings or []
-            if len(embeddings) != len(batch):
-                raise EmbeddingError(
-                    f"Số lượng embedding trả về không khớp: kỳ vọng {len(batch)}, nhận được {len(embeddings)}"
-                )
-
-            # Kiểm tra số chiều và chuẩn hóa từng vector
-            for embedding in embeddings:
-                vector = [float(value) for value in (embedding.values or [])]
-                if len(vector) != self.dimension:
+                if response is None:
+                    raise EmbeddingError("Không nhận được phản hồi embedding từ API.")
+                embeddings = response.embeddings or []
+                if len(embeddings) != len(batch):
                     raise EmbeddingError(
-                        f"Số chiều embedding không khớp: kỳ vọng {self.dimension}, nhận được {len(vector)}"
+                        f"Số lượng embedding trả về không khớp: kỳ vọng {len(batch)}, nhận được {len(embeddings)}"
                     )
-                result.append(_normalize(vector))
-        return result
+
+                # Kiểm tra số chiều và chuẩn hóa từng vector
+                for embedding in embeddings:
+                    vector = [float(value) for value in (embedding.values or [])]
+                    if len(vector) != self.dimension:
+                        raise EmbeddingError(
+                            f"Số chiều embedding không khớp: kỳ vọng {self.dimension}, nhận được {len(vector)}"
+                        )
+                    result.append(_normalize(vector))
+            set_span_output(span, {"vector_count": len(result)})
+            return result
 
 
 def cosine_similarity(left: Sequence[float], right: Sequence[float]) -> float:

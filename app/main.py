@@ -19,6 +19,7 @@ from app.api.knowledge_api import get_knowledge_workflow_service
 from app.clients.insightface_warmup_client import InsightFaceWarmupClient
 from app.clients.java_attendance_client import JavaAttendanceClient
 from app.core.config import settings
+from app.core.observability import initialize_observability, shutdown_observability
 from app.db.base import Base
 from app.db.session import engine
 from app.exceptions.exception_handler import (
@@ -120,6 +121,7 @@ async def initialize_database() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    initialize_observability()
     try:
         initialize_face_app()
     except Exception:
@@ -216,6 +218,7 @@ async def lifespan(app: FastAPI):
         await warmup_client.close()
         await java_client.close()
         await engine.dispose()
+        shutdown_observability(settings.OBSERVABILITY_SHUTDOWN_TIMEOUT_SECONDS)
 
 
 app = FastAPI(

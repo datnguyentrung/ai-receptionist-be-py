@@ -7,6 +7,8 @@ from typing import Any
 
 import httpx
 
+from app.core.observability import observe_span, set_span_output
+
 
 class JavaCatalogError(RuntimeError):
     """A safe, user-facing failure from the Java catalogue service."""
@@ -42,25 +44,32 @@ class JavaCatalogClient:
         )
 
     def get(self, path: str, params: dict[str, Any] | None = None) -> Any:
-        try:
-            response = self._client.get(path, params=params)
-            if (
-                response.status_code == 401
-                and "Authorization" in self._client.headers
-                and "X-Internal-Service-Token" in self._client.headers
-            ):
-                fallback_headers = {
-                    k: v
-                    for k, v in self._client.headers.items()
-                    if k.lower() != "authorization"
-                }
-                response = self._client.get(path, params=params, headers=fallback_headers)
-            response.raise_for_status()
-            return response.json()
-        except httpx.HTTPStatusError as exc:
-            raise JavaCatalogError(path, exc.response.status_code) from exc
-        except (httpx.HTTPError, ValueError) as exc:
-            raise JavaCatalogError(path) from exc
+        with observe_span(
+            "java_backend.catalog.get",
+            as_type="span",
+            attributes={"http.method": "GET", "http.path": path},
+            input_data={"path": path, "params": params},
+        ) as span:
+            try:
+                response = self._client.get(path, params=params)
+                if (
+                    response.status_code == 401
+                    and "Authorization" in self._client.headers
+                    and "X-Internal-Service-Token" in self._client.headers
+                ):
+                    fallback_headers = {
+                        k: v
+                        for k, v in self._client.headers.items()
+                        if k.lower() != "authorization"
+                    }
+                    response = self._client.get(path, params=params, headers=fallback_headers)
+                response.raise_for_status()
+                set_span_output(span, {"status_code": response.status_code})
+                return response.json()
+            except httpx.HTTPStatusError as exc:
+                raise JavaCatalogError(path, exc.response.status_code) from exc
+            except (httpx.HTTPError, ValueError) as exc:
+                raise JavaCatalogError(path) from exc
 
     def get_page(self, path: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         payload = self.get(path, {"page": 0, "size": 100, **(params or {})})

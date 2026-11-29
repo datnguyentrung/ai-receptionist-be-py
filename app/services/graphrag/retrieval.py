@@ -9,6 +9,7 @@ from typing import Any, Protocol
 
 from pydantic import BaseModel, Field
 
+from app.core.observability import observe_span, set_span_output
 from app.services.graphrag.embeddings import GeminiEmbeddingProvider
 from app.services.graphrag.graph_store import Neo4jGraphStore
 
@@ -93,19 +94,40 @@ class GraphRAGRetriever:
         request: GraphQaRequest,
     ) -> EvidenceBundle:
         """Run one bounded hybrid retrieval operation for one user question."""
-        try:
-            return await asyncio.wait_for(
-                self._retrieve(request), timeout=self._retrieval_timeout_seconds
-            )
-        except asyncio.TimeoutError:
-            logger.warning(
-                "GraphRAG retrieval timed out after %.2fs",
-                self._retrieval_timeout_seconds,
-            )
-            return EvidenceBundle(status=EvidenceStatus.UNAVAILABLE)
-        except Exception:
-            logger.exception("GraphRAG retrieval unavailable")
-            return EvidenceBundle(status=EvidenceStatus.UNAVAILABLE)
+        with observe_span(
+            "graphrag.retrieve",
+            as_type="retriever",
+            attributes={
+                "tenant_id": request.tenant_id,
+                "scope_key": request.scope_key or "all",
+                "top_k": self._default_top_k,
+            },
+            input_data={"question": request.question, "scope_key": request.scope_key},
+        ) as span:
+            try:
+                bundle = await asyncio.wait_for(
+                    self._retrieve(request), timeout=self._retrieval_timeout_seconds
+                )
+                set_span_output(
+                    span,
+                    {
+                        "status": bundle.status.value,
+                        "passage_count": len(bundle.passages),
+                        "fact_count": len(bundle.facts),
+                    },
+                )
+                return bundle
+            except asyncio.TimeoutError:
+                logger.warning(
+                    "GraphRAG retrieval timed out after %.2fs",
+                    self._retrieval_timeout_seconds,
+                )
+                set_span_output(span, {"status": EvidenceStatus.UNAVAILABLE.value, "reason": "timeout"})
+                return EvidenceBundle(status=EvidenceStatus.UNAVAILABLE)
+            except Exception:
+                logger.exception("GraphRAG retrieval unavailable")
+                set_span_output(span, {"status": EvidenceStatus.UNAVAILABLE.value, "reason": "error"})
+                return EvidenceBundle(status=EvidenceStatus.UNAVAILABLE)
 
     async def _retrieve(self, request: GraphQaRequest) -> EvidenceBundle:
         query = request.question.strip()

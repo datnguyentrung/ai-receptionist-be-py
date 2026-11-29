@@ -30,6 +30,7 @@ import logging
 import math
 
 from app.core.config import settings
+from app.core.observability import observe_span, set_span_output
 from app.schemas.ingestion import (
     DocumentChunk,
     IngestionBatch,
@@ -102,9 +103,18 @@ class IngestionWorkspaceService:
         Returns:
             `IngestionWorkspace` đã chia batch.
         """
-        batches = self._partition(chunks)
-        identity_material = provenance.identity_material(artifact_name)
-        ingestion_id = hashlib.sha256(identity_material.encode("utf-8")).hexdigest()
+        with observe_span(
+            "ingestion.pipeline.begin",
+            as_type="chain",
+            attributes={"artifact_name": artifact_name, "total_chunks": len(chunks)},
+        ) as span:
+            batches = self._partition(chunks)
+            identity_material = provenance.identity_material(artifact_name)
+            ingestion_id = hashlib.sha256(identity_material.encode("utf-8")).hexdigest()
+            set_span_output(
+                span,
+                {"ingestion_id": ingestion_id, "batch_count": len(batches)},
+            )
         logger.info(
             "INGESTION_DOCUMENT ingestion_id=%s document=%s total_chunks=%s batch_count=%s",
             ingestion_id,

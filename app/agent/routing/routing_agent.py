@@ -13,6 +13,7 @@ from app.agent.domains.ingestion.agent import create_ingestion_agent
 from app.agent.domains.training.agent import create_training_agent
 from app.agent.domains.tuition.agent import create_tuition_agent
 from app.agent.routing.tools import ask_clarifying_question
+from app.generative_ui.instruction import compose_instruction
 
 ROOT_PROMPT_PATH = (
     Path(__file__).resolve().parents[1] / "prompts" / "root_agent_prompt.md"
@@ -41,7 +42,7 @@ def create_llm_fallback_agent(
         name="llm_fallback_router",
         model=create_model(),
         description="LLM Router dự phòng khi Clef không thể phân loại.",
-        instruction=ROOT_PROMPT_PATH.read_text(encoding="utf-8"),
+        instruction=compose_instruction(ROOT_PROMPT_PATH.read_text(encoding="utf-8")),
         sub_agents=sub_agents,
         tools=tools,
     )

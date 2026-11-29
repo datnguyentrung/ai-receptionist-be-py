@@ -1,0 +1,3718 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://taeklink.vn/a2ui/catalogs/tbot-generative-ui/v2/catalog.json",
+  "catalogId": "https://taeklink.vn/a2ui/catalogs/tbot-generative-ui/v2/catalog.json",
+  "protocolVersion": "1.0",
+  "title": "TBot Generative UI Catalog",
+  "description": "TBot custom A2UI 1.0 catalog for the TaekLink trusted React renderer. 66 component types retained from the supplied catalog. Component-specific contracts require parity verification with the actual renderer before deployment.",
+  "instructions": "# TBot Generative UI\n- Prefer concise text/Markdown for simple answers. Use quick_replies for short next steps, radio_group for one choice, checkbox_group for multiple choices, dropdown/multi_select for long lists, form only for related fields. Do not force UI into every answer.\n- Use only advertised, registered component types; never assume upload, map, media, or other external adapters are available. Treat form_field as an internal wrapper unless the renderer explicitly supports it.\n- Use A2UI wire version 1.0. Component type is `component`; instance `id` is in the wire envelope. Each surface has a root component with id `root`. Use flat component lists and child ID references; do not embed React components or nested component objects. This catalog uses static child lists only.\n- Set `value` to an A2UI data binding (`{\"@path\":\"/form/field\"}`) for editable fields when the renderer supports binding; initialize dataModel with the correctly typed value. `defaultValue` is an optional literal fallback, not the authoritative current state. Use distinct paths. Never access unrelated session/tenant data.\n- Use event actions only, after user activation. The server must authorize each action name, source component, session, tenant, payload and current state. Map A2UI event actions to existing React callbacks through a trusted adapter; do not emit legacy actionId/payload props. Do not generate functions, executable code, arbitrary endpoints or HTTP methods. Uploads require a trusted adapter; do not send raw file bytes in UI payload.\n- Within a form, field changes are local; submit once at form level. Quick replies may submit on selection. No preselected consent. Do not generate loading/submitted/error states that imply a successful business operation; those are renderer/server-owned.\n- Use only authoritative tool results for prices, schedules, class IDs, locations, links and media. Never fabricate facts or URLs. Use HTTP(S) trusted URLs only. Never generate HTML/CSS/JavaScript for execution. code_block is display only.\n- Runtime must validate unknown props at the wire envelope, child references, duplicate IDs, cycles, option value uniqueness, numeric/date ranges, table/chart keys, binding paths and resolved types, event allowlists, and payload limits. If unsupported or invalid, return a readable text fallback. Do not send catalog contents to clients every turn.\n",
+  "components": {
+    "text_input": {
+      "type": "object",
+      "description": "Nhập một chuỗi ngắn; dùng cho một câu trả lời hoặc tên.",
+      "properties": {
+        "component": {
+          "const": "text_input"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "placeholder": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "defaultValue": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "helperText": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "maxLength": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12000
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "value": {
+          "$ref": "common_types.json#/$defs/DataBinding",
+          "description": "Writable binding to current typed value in the surface data model. Requires renderer adapter."
+        },
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        }
+      },
+      "required": [
+        "component",
+        "label"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ],
+      "allowedChildren": []
+    },
+    "textarea": {
+      "type": "object",
+      "description": "Nhập nội dung nhiều dòng; dùng khi câu trả lời cần diễn giải.",
+      "properties": {
+        "component": {
+          "const": "textarea"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "placeholder": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "defaultValue": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "helperText": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30
+        },
+        "maxLength": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12000
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "value": {
+          "$ref": "common_types.json#/$defs/DataBinding",
+          "description": "Writable binding to current typed value in the surface data model. Requires renderer adapter."
+        },
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        }
+      },
+      "required": [
+        "component",
+        "label"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ],
+      "allowedChildren": []
+    },
+    "number_input": {
+      "type": "object",
+      "description": "Nhập số có giới hạn và đơn vị.",
+      "properties": {
+        "component": {
+          "const": "number_input"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "placeholder": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "defaultValue": {
+          "type": "number"
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "step": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "helperText": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "value": {
+          "$ref": "common_types.json#/$defs/DataBinding",
+          "description": "Writable binding to current typed value in the surface data model. Requires renderer adapter."
+        },
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        }
+      },
+      "required": [
+        "component",
+        "label"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ],
+      "allowedChildren": []
+    },
+    "phone_input": {
+      "type": "object",
+      "description": "Nhập số điện thoại; backend phải xác thực theo chính sách quốc gia.",
+      "properties": {
+        "component": {
+          "const": "phone_input"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "placeholder": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "defaultValue": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "countryCode": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "helperText": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "value": {
+          "$ref": "common_types.json#/$defs/DataBinding",
+          "description": "Writable binding to current typed value in the surface data model. Requires renderer adapter."
+        },
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        }
+      },
+      "required": [
+        "component",
+        "label"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ],
+      "allowedChildren": []
+    },
+    "email_input": {
+      "type": "object",
+      "description": "Nhập email; chỉ dùng khi cần liên hệ.",
+      "properties": {
+        "component": {
+          "const": "email_input"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "placeholder": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "defaultValue": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "helperText": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "value": {
+          "$ref": "common_types.json#/$defs/DataBinding",
+          "description": "Writable binding to current typed value in the surface data model. Requires renderer adapter."
+        },
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        }
+      },
+      "required": [
+        "component",
+        "label"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ],
+      "allowedChildren": []
+    },
+    "date_picker": {
+      "type": "object",
+      "description": "Chọn một ngày trong giới hạn min/max.",
+      "properties": {
+        "component": {
+          "const": "date_picker"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "defaultValue": {
+          "$ref": "#/$defs/Date"
+        },
+        "min": {
+          "$ref": "#/$defs/Date"
+        },
+        "max": {
+          "$ref": "#/$defs/Date"
+        },
+        "helperText": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "value": {
+          "$ref": "common_types.json#/$defs/DataBinding",
+          "description": "Writable binding to current typed value in the surface data model. Requires renderer adapter."
+        },
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        }
+      },
+      "required": [
+        "component",
+        "label"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ],
+      "allowedChildren": []
+    },
+    "time_picker": {
+      "type": "object",
+      "description": "Chọn giờ và phút.",
+      "properties": {
+        "component": {
+          "const": "time_picker"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "defaultValue": {
+          "$ref": "#/$defs/Time"
+        },
+        "min": {
+          "$ref": "#/$defs/Time"
+        },
+        "max": {
+          "$ref": "#/$defs/Time"
+        },
+        "step": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400,
+          "description": "Step in seconds; adapter must confirm existing convention."
+        },
+        "helperText": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "value": {
+          "$ref": "common_types.json#/$defs/DataBinding",
+          "description": "Writable binding to current typed value in the surface data model. Requires renderer adapter."
+        },
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        }
+      },
+      "required": [
+        "component",
+        "label"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ],
+      "allowedChildren": []
+    },
+    "date_range_picker": {
+      "type": "object",
+      "description": "Chọn ngày bắt đầu và kết thúc.",
+      "properties": {
+        "component": {
+          "const": "date_range_picker"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "min": {
+          "$ref": "#/$defs/Date"
+        },
+        "max": {
+          "$ref": "#/$defs/Date"
+        },
+        "helperText": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "defaultValue": {
+          "$ref": "#/$defs/DateRange"
+        },
+        "value": {
+          "$ref": "common_types.json#/$defs/DataBinding",
+          "description": "Writable binding to current typed value in the surface data model. Requires renderer adapter."
+        },
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        }
+      },
+      "required": [
+        "component",
+        "label"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ],
+      "allowedChildren": []
+    },
+    "file_upload": {
+      "type": "object",
+      "description": "Chọn một tệp; upload thật phải dùng adapter backend. Chỉ sử dụng khi client xác nhận capability và adapter tương ứng.",
+      "properties": {
+        "component": {
+          "const": "file_upload"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "accept": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "maxSizeBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 104857600
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "helperText": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        }
+      },
+      "required": [
+        "component",
+        "label"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ],
+      "allowedChildren": []
+    },
+    "image_upload": {
+      "type": "object",
+      "description": "Chọn và xem trước ảnh; upload thật phải dùng adapter backend. Chỉ sử dụng khi client xác nhận capability và adapter tương ứng.",
+      "properties": {
+        "component": {
+          "const": "image_upload"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "accept": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "maxSizeBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 104857600
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "helperText": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        }
+      },
+      "required": [
+        "component",
+        "label"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ],
+      "allowedChildren": []
+    },
+    "radio_group": {
+      "type": "object",
+      "description": "Chọn chính xác một phương án từ danh sách ngắn.",
+      "properties": {
+        "component": {
+          "const": "radio_group"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "options": {
+          "$ref": "#/$defs/OptionList"
+        },
+        "defaultValue": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "value": {
+          "$ref": "common_types.json#/$defs/DataBinding",
+          "description": "Writable binding to current typed value in the surface data model. Requires renderer adapter."
+        },
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        }
+      },
+      "required": [
+        "component",
+        "options"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ],
+      "allowedChildren": []
+    },
+    "checkbox_group": {
+      "type": "object",
+      "description": "Chọn một hoặc nhiều phương án; dùng khi các lựa chọn độc lập.",
+      "properties": {
+        "component": {
+          "const": "checkbox_group"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "options": {
+          "$ref": "#/$defs/OptionList"
+        },
+        "defaultValue": {
+          "$ref": "#/$defs/StringSelection"
+        },
+        "minSelections": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "maxSelections": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "value": {
+          "$ref": "common_types.json#/$defs/DataBinding",
+          "description": "Writable binding to current typed value in the surface data model. Requires renderer adapter."
+        },
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        }
+      },
+      "required": [
+        "component",
+        "options"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ],
+      "allowedChildren": []
+    },
+    "dropdown": {
+      "type": "object",
+      "description": "Chọn một giá trị từ danh sách, phù hợp khi ít không gian.",
+      "properties": {
+        "component": {
+          "const": "dropdown"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "placeholder": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "options": {
+          "$ref": "#/$defs/OptionList"
+        },
+        "defaultValue": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "value": {
+          "$ref": "common_types.json#/$defs/DataBinding",
+          "description": "Writable binding to current typed value in the surface data model. Requires renderer adapter."
+        },
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        }
+      },
+      "required": [
+        "component",
+        "options"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ],
+      "allowedChildren": []
+    },
+    "multi_select": {
+      "type": "object",
+      "description": "Chọn nhiều giá trị từ danh sách.",
+      "properties": {
+        "component": {
+          "const": "multi_select"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "placeholder": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "options": {
+          "$ref": "#/$defs/OptionList"
+        },
+        "defaultValue": {
+          "$ref": "#/$defs/StringSelection"
+        },
+        "minSelections": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "maxSelections": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "value": {
+          "$ref": "common_types.json#/$defs/DataBinding",
+          "description": "Writable binding to current typed value in the surface data model. Requires renderer adapter."
+        },
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        }
+      },
+      "required": [
+        "component",
+        "options"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ],
+      "allowedChildren": []
+    },
+    "segmented_control": {
+      "type": "object",
+      "description": "Chọn một trong ít phương án cùng cấp.",
+      "properties": {
+        "component": {
+          "const": "segmented_control"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "options": {
+          "$ref": "#/$defs/OptionList"
+        },
+        "defaultValue": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "value": {
+          "$ref": "common_types.json#/$defs/DataBinding",
+          "description": "Writable binding to current typed value in the surface data model. Requires renderer adapter."
+        },
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        }
+      },
+      "required": [
+        "component",
+        "options"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ],
+      "allowedChildren": []
+    },
+    "toggle_switch": {
+      "type": "object",
+      "description": "Bật/tắt một thiết lập boolean.",
+      "properties": {
+        "component": {
+          "const": "toggle_switch"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "defaultValue": {
+          "type": "boolean"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "value": {
+          "$ref": "common_types.json#/$defs/DataBinding",
+          "description": "Writable binding to current typed value in the surface data model. Requires renderer adapter."
+        },
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        }
+      },
+      "required": [
+        "component",
+        "title"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ],
+      "allowedChildren": []
+    },
+    "slider": {
+      "type": "object",
+      "description": "Chọn một số trên dải liên tục.",
+      "properties": {
+        "component": {
+          "const": "slider"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "step": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "defaultValue": {
+          "type": "number"
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "value": {
+          "$ref": "common_types.json#/$defs/DataBinding",
+          "description": "Writable binding to current typed value in the surface data model. Requires renderer adapter."
+        },
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        }
+      },
+      "required": [
+        "component",
+        "title",
+        "min",
+        "max"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ],
+      "allowedChildren": []
+    },
+    "range_slider": {
+      "type": "object",
+      "description": "Chọn một khoảng số; renderer hiện hỗ trợ adapter range.",
+      "properties": {
+        "component": {
+          "const": "range_slider"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "step": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "defaultValue": {
+          "$ref": "#/$defs/NumberRange"
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "value": {
+          "$ref": "common_types.json#/$defs/DataBinding",
+          "description": "Writable binding to current typed value in the surface data model. Requires renderer adapter."
+        },
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        }
+      },
+      "required": [
+        "component",
+        "title",
+        "min",
+        "max"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ],
+      "allowedChildren": []
+    },
+    "selectable_card_group": {
+      "type": "object",
+      "description": "Chọn card giàu thông tin, dùng ít lựa chọn.",
+      "properties": {
+        "component": {
+          "const": "selectable_card_group"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "options": {
+          "$ref": "#/$defs/OptionList"
+        },
+        "multiple": {
+          "type": "boolean"
+        },
+        "defaultValue": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 160
+            },
+            {
+              "$ref": "#/$defs/StringSelection"
+            }
+          ]
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "value": {
+          "$ref": "common_types.json#/$defs/DataBinding",
+          "description": "Writable binding to current typed value in the surface data model. Requires renderer adapter."
+        },
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        }
+      },
+      "required": [
+        "component",
+        "options"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ],
+      "allowedChildren": []
+    },
+    "rating": {
+      "type": "object",
+      "description": "Đánh giá bằng sao hoặc thang điểm.",
+      "properties": {
+        "component": {
+          "const": "rating"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "max": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "defaultValue": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "value": {
+          "$ref": "common_types.json#/$defs/DataBinding",
+          "description": "Writable binding to current typed value in the surface data model. Requires renderer adapter."
+        },
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        }
+      },
+      "required": [
+        "component",
+        "title"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ],
+      "allowedChildren": []
+    },
+    "quick_replies": {
+      "type": "object",
+      "description": "Các phản hồi ngắn có thể gửi ngay khi chọn.",
+      "properties": {
+        "component": {
+          "const": "quick_replies"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "options": {
+          "$ref": "#/$defs/OptionList"
+        },
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        }
+      },
+      "required": [
+        "component",
+        "options"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "action_button": {
+      "type": "object",
+      "description": "Gửi action đã được allow-list sau thao tác người dùng.",
+      "properties": {
+        "component": {
+          "const": "action_button"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "variant": {
+          "type": "string",
+          "enum": [
+            "primary",
+            "secondary",
+            "outline",
+            "ghost"
+          ]
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        }
+      },
+      "required": [
+        "component",
+        "label",
+        "action"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "button_group": {
+      "type": "object",
+      "description": "Nhóm action có liên quan.",
+      "properties": {
+        "component": {
+          "const": "button_group"
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ButtonItem"
+          },
+          "minItems": 1,
+          "maxItems": 12
+        }
+      },
+      "required": [
+        "component",
+        "actions"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "cta_card": {
+      "type": "object",
+      "description": "Card kêu gọi hành động rõ ràng.",
+      "properties": {
+        "component": {
+          "const": "cta_card"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "imageUrl": {
+          "$ref": "#/$defs/SafeUrl"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        }
+      },
+      "required": [
+        "component",
+        "title",
+        "action"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "link_button": {
+      "type": "object",
+      "description": "Mở URL HTTP(S) đã hợp lệ; không thực hiện tác vụ nhạy cảm tự động.",
+      "properties": {
+        "component": {
+          "const": "link_button"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "url": {
+          "$ref": "#/$defs/SafeUrl"
+        },
+        "variant": {
+          "type": "string",
+          "enum": [
+            "primary",
+            "secondary",
+            "outline",
+            "ghost"
+          ]
+        }
+      },
+      "required": [
+        "component",
+        "label",
+        "url"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "confirmation": {
+      "type": "object",
+      "description": "Yêu cầu người dùng xác nhận hoặc hủy hành động.",
+      "properties": {
+        "component": {
+          "const": "confirmation"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "confirmLabel": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "cancelLabel": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        }
+      },
+      "required": [
+        "component",
+        "title",
+        "action"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "feedback": {
+      "type": "object",
+      "description": "Thu thập phản hồi nhanh tích cực/tiêu cực.",
+      "properties": {
+        "component": {
+          "const": "feedback"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        }
+      },
+      "required": [
+        "component",
+        "title"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "form": {
+      "type": "object",
+      "description": "Nhóm field con và gửi một lần khi người dùng xác nhận. Cần adapter ánh xạ child ID và state thực tế của React.",
+      "properties": {
+        "component": {
+          "const": "form"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "resetLabel": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "loading": {
+          "type": "boolean"
+        },
+        "submitted": {
+          "type": "boolean"
+        },
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        },
+        "children": {
+          "$ref": "common_types.json#/$defs/ChildList",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "component",
+        "children",
+        "action"
+      ],
+      "allowedChildren": [
+        "text_input",
+        "textarea",
+        "number_input",
+        "phone_input",
+        "email_input",
+        "date_picker",
+        "time_picker",
+        "date_range_picker",
+        "file_upload",
+        "image_upload",
+        "radio_group",
+        "checkbox_group",
+        "dropdown",
+        "multi_select",
+        "segmented_control",
+        "toggle_switch",
+        "slider",
+        "range_slider",
+        "selectable_card_group",
+        "rating",
+        "search_input",
+        "form_field",
+        "markdown",
+        "divider"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ]
+    },
+    "multi_step_form": {
+      "type": "object",
+      "description": "Biểu mẫu theo bước; chỉ dùng khi một form đơn bước không đủ. Cần adapter ánh xạ child ID và state thực tế của React.",
+      "properties": {
+        "component": {
+          "const": "multi_step_form"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "submitLabel": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "currentStep": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "totalSteps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30
+        },
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        },
+        "children": {
+          "$ref": "common_types.json#/$defs/ChildList",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "component",
+        "children",
+        "totalSteps",
+        "action"
+      ],
+      "allowedChildren": [
+        "text_input",
+        "textarea",
+        "number_input",
+        "phone_input",
+        "email_input",
+        "date_picker",
+        "time_picker",
+        "date_range_picker",
+        "file_upload",
+        "image_upload",
+        "radio_group",
+        "checkbox_group",
+        "dropdown",
+        "multi_select",
+        "segmented_control",
+        "toggle_switch",
+        "slider",
+        "range_slider",
+        "selectable_card_group",
+        "rating",
+        "search_input",
+        "form_field",
+        "markdown",
+        "divider"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ]
+    },
+    "search_input": {
+      "type": "object",
+      "description": "Tìm kiếm hoặc lọc danh sách; debounce ở frontend.",
+      "properties": {
+        "component": {
+          "const": "search_input"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "placeholder": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "defaultValue": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "helperText": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "suggestions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Option"
+          },
+          "minItems": 0,
+          "maxItems": 50
+        },
+        "value": {
+          "$ref": "common_types.json#/$defs/DataBinding",
+          "description": "Writable binding to current typed value in the surface data model. Requires renderer adapter."
+        },
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        }
+      },
+      "required": [
+        "component",
+        "label"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form",
+        "form_field"
+      ],
+      "allowedChildren": []
+    },
+    "info_card": {
+      "type": "object",
+      "description": "Hiển thị một mẩu thông tin cô đọng.",
+      "properties": {
+        "component": {
+          "const": "info_card"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "imageUrl": {
+          "$ref": "#/$defs/SafeUrl"
+        },
+        "icon": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "metadata": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component",
+        "title"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "card_list": {
+      "type": "object",
+      "description": "Danh sách card theo chiều dọc hoặc ngang.",
+      "properties": {
+        "component": {
+          "const": "card_list"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CardItem"
+          },
+          "minItems": 1,
+          "maxItems": 50
+        },
+        "orientation": {
+          "type": "string",
+          "enum": [
+            "vertical",
+            "horizontal"
+          ]
+        }
+      },
+      "required": [
+        "component",
+        "items"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "card_grid": {
+      "type": "object",
+      "description": "Grid card responsive.",
+      "properties": {
+        "component": {
+          "const": "card_grid"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CardItem"
+          },
+          "minItems": 1,
+          "maxItems": 50
+        },
+        "columns": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6
+        }
+      },
+      "required": [
+        "component",
+        "items"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "carousel": {
+      "type": "object",
+      "description": "Dải card cuộn ngang độc lập.",
+      "properties": {
+        "component": {
+          "const": "carousel"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CardItem"
+          },
+          "minItems": 1,
+          "maxItems": 50
+        }
+      },
+      "required": [
+        "component",
+        "items"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "accordion": {
+      "type": "object",
+      "description": "Thu gọn nội dung phụ để giảm tải nhận thức.",
+      "properties": {
+        "component": {
+          "const": "accordion"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AccordionItem"
+          },
+          "minItems": 1,
+          "maxItems": 30
+        }
+      },
+      "required": [
+        "component",
+        "items"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "tabs": {
+      "type": "object",
+      "description": "Chia nội dung cùng cấp thành các tab.",
+      "properties": {
+        "component": {
+          "const": "tabs"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AccordionItem"
+          },
+          "minItems": 1,
+          "maxItems": 30
+        },
+        "defaultValue": {
+          "type": "string",
+          "maxLength": 160
+        }
+      },
+      "required": [
+        "component",
+        "items"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "badge": {
+      "type": "object",
+      "description": "Nhãn trạng thái ngắn.",
+      "properties": {
+        "component": {
+          "const": "badge"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "tone": {
+          "type": "string",
+          "enum": [
+            "info",
+            "success",
+            "warning",
+            "error",
+            "brand",
+            "neutral"
+          ]
+        }
+      },
+      "required": [
+        "component",
+        "label"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "alert": {
+      "type": "object",
+      "description": "Thông báo info/success/warning/error cần được chú ý.",
+      "properties": {
+        "component": {
+          "const": "alert"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "tone": {
+          "type": "string",
+          "enum": [
+            "info",
+            "success",
+            "warning",
+            "error",
+            "brand",
+            "neutral"
+          ]
+        }
+      },
+      "required": [
+        "component",
+        "description"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "key_value_list": {
+      "type": "object",
+      "description": "Hiển thị thuộc tính và giá trị.",
+      "properties": {
+        "component": {
+          "const": "key_value_list"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/KeyValueItem"
+          },
+          "minItems": 1,
+          "maxItems": 100
+        }
+      },
+      "required": [
+        "component",
+        "items"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "stat_card": {
+      "type": "object",
+      "description": "Nêu một chỉ số quan trọng và xu hướng.",
+      "properties": {
+        "component": {
+          "const": "stat_card"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "value": {
+          "type": "number"
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "trend": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component",
+        "value"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "comparison_table": {
+      "type": "object",
+      "description": "So sánh nhiều thực thể theo tiêu chí; cuộn ngang độc lập.",
+      "properties": {
+        "component": {
+          "const": "comparison_table"
+        },
+        "columns": {
+          "$ref": "#/$defs/Columns"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DataRow"
+          },
+          "minItems": 0,
+          "maxItems": 100
+        }
+      },
+      "required": [
+        "component",
+        "columns",
+        "rows"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "timeline": {
+      "type": "object",
+      "description": "Trình bày sự kiện theo thời gian.",
+      "properties": {
+        "component": {
+          "const": "timeline"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TimelineItem"
+          },
+          "minItems": 1,
+          "maxItems": 100
+        }
+      },
+      "required": [
+        "component",
+        "items"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "stepper": {
+      "type": "object",
+      "description": "Cho biết các bước và tiến độ quy trình.",
+      "properties": {
+        "component": {
+          "const": "stepper"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "current": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "totalSteps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StepItem"
+          },
+          "minItems": 1,
+          "maxItems": 100
+        }
+      },
+      "required": [
+        "component",
+        "items"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "progress_bar": {
+      "type": "object",
+      "description": "Hiển thị tiến độ 0-100.",
+      "properties": {
+        "component": {
+          "const": "progress_bar"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "value": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Phần trăm hoặc giá trị hiện tại."
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component",
+        "value"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "data_table": {
+      "type": "object",
+      "description": "Bảng dữ liệu; phải giữ cuộn ngang bên trong chat.",
+      "properties": {
+        "component": {
+          "const": "data_table"
+        },
+        "columns": {
+          "$ref": "#/$defs/Columns"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DataRow"
+          },
+          "minItems": 0,
+          "maxItems": 100
+        }
+      },
+      "required": [
+        "component",
+        "columns",
+        "rows"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "bar_chart": {
+      "type": "object",
+      "description": "Biểu đồ cột cho các nhóm dữ liệu.",
+      "properties": {
+        "component": {
+          "const": "bar_chart"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "data": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DataRow"
+          },
+          "minItems": 1,
+          "maxItems": 100
+        },
+        "xKey": {
+          "type": "string",
+          "maxLength": 100,
+          "minLength": 1
+        },
+        "yKey": {
+          "type": "string",
+          "maxLength": 100,
+          "minLength": 1
+        }
+      },
+      "required": [
+        "component",
+        "data",
+        "xKey",
+        "yKey"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "line_chart": {
+      "type": "object",
+      "description": "Biểu đồ đường cho chuỗi thời gian.",
+      "properties": {
+        "component": {
+          "const": "line_chart"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "data": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DataRow"
+          },
+          "minItems": 1,
+          "maxItems": 100
+        },
+        "xKey": {
+          "type": "string",
+          "maxLength": 100,
+          "minLength": 1
+        },
+        "yKey": {
+          "type": "string",
+          "maxLength": 100,
+          "minLength": 1
+        }
+      },
+      "required": [
+        "component",
+        "data",
+        "xKey",
+        "yKey"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "pie_chart": {
+      "type": "object",
+      "description": "Biểu đồ tròn cho tỉ trọng ít nhóm.",
+      "properties": {
+        "component": {
+          "const": "pie_chart"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "data": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DataRow"
+          },
+          "minItems": 1,
+          "maxItems": 100
+        },
+        "xKey": {
+          "type": "string",
+          "maxLength": 100,
+          "minLength": 1
+        },
+        "yKey": {
+          "type": "string",
+          "maxLength": 100,
+          "minLength": 1
+        }
+      },
+      "required": [
+        "component",
+        "data",
+        "xKey",
+        "yKey"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "donut_chart": {
+      "type": "object",
+      "description": "Biểu đồ vòng cho tỉ trọng ít nhóm.",
+      "properties": {
+        "component": {
+          "const": "donut_chart"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "data": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DataRow"
+          },
+          "minItems": 1,
+          "maxItems": 100
+        },
+        "xKey": {
+          "type": "string",
+          "maxLength": 100,
+          "minLength": 1
+        },
+        "yKey": {
+          "type": "string",
+          "maxLength": 100,
+          "minLength": 1
+        }
+      },
+      "required": [
+        "component",
+        "data",
+        "xKey",
+        "yKey"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "area_chart": {
+      "type": "object",
+      "description": "Biểu đồ vùng cho xu hướng và mức độ.",
+      "properties": {
+        "component": {
+          "const": "area_chart"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "data": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DataRow"
+          },
+          "minItems": 1,
+          "maxItems": 100
+        },
+        "xKey": {
+          "type": "string",
+          "maxLength": 100,
+          "minLength": 1
+        },
+        "yKey": {
+          "type": "string",
+          "maxLength": 100,
+          "minLength": 1
+        }
+      },
+      "required": [
+        "component",
+        "data",
+        "xKey",
+        "yKey"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "calendar": {
+      "type": "object",
+      "description": "Lịch với các sự kiện theo ngày.",
+      "properties": {
+        "component": {
+          "const": "calendar"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CalendarEvent"
+          },
+          "minItems": 0,
+          "maxItems": 100
+        }
+      },
+      "required": [
+        "component",
+        "events"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "schedule_list": {
+      "type": "object",
+      "description": "Danh sách lịch có ngày, giờ, địa điểm.",
+      "properties": {
+        "component": {
+          "const": "schedule_list"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScheduleItem"
+          },
+          "minItems": 1,
+          "maxItems": 100
+        }
+      },
+      "required": [
+        "component",
+        "items"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "map": {
+      "type": "object",
+      "description": "Placeholder bản đồ chỉ hoạt động sau khi Map adapter được cấu hình. Chỉ sử dụng khi client xác nhận capability và adapter tương ứng.",
+      "properties": {
+        "component": {
+          "const": "map"
+        },
+        "fallbackText": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "markers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MapMarker"
+          },
+          "minItems": 1,
+          "maxItems": 25
+        },
+        "provider": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component",
+        "markers"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "image": {
+      "type": "object",
+      "description": "Hiển thị ảnh HTTP(S), có thể mở lớn tại client.",
+      "properties": {
+        "component": {
+          "const": "image"
+        },
+        "src": {
+          "$ref": "#/$defs/SafeUrl"
+        },
+        "alt": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component",
+        "src"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "image_gallery": {
+      "type": "object",
+      "description": "Hiển thị bộ ảnh dạng lưới.",
+      "properties": {
+        "component": {
+          "const": "image_gallery"
+        },
+        "images": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SafeUrl"
+          },
+          "maxItems": 24,
+          "minItems": 1
+        },
+        "alt": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component",
+        "images"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "video": {
+      "type": "object",
+      "description": "Phát video từ nguồn HTTP(S) được cho phép. Chỉ sử dụng khi client xác nhận capability và adapter tương ứng.",
+      "properties": {
+        "component": {
+          "const": "video"
+        },
+        "src": {
+          "$ref": "#/$defs/SafeUrl"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "poster": {
+          "$ref": "#/$defs/SafeUrl"
+        }
+      },
+      "required": [
+        "component",
+        "src"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "audio": {
+      "type": "object",
+      "description": "Phát âm thanh từ nguồn HTTP(S) được cho phép. Chỉ sử dụng khi client xác nhận capability và adapter tương ứng.",
+      "properties": {
+        "component": {
+          "const": "audio"
+        },
+        "src": {
+          "$ref": "#/$defs/SafeUrl"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component",
+        "src"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "file_card": {
+      "type": "object",
+      "description": "Hiển thị thông tin tệp cùng liên kết mở/tải xuống nếu được phép.",
+      "properties": {
+        "component": {
+          "const": "file_card"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "url": {
+          "$ref": "#/$defs/SafeUrl"
+        },
+        "metadata": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component",
+        "title",
+        "url"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "link_preview": {
+      "type": "object",
+      "description": "Hiển thị preview URL do backend đã trích xuất. Chỉ sử dụng khi client xác nhận capability và adapter tương ứng.",
+      "properties": {
+        "component": {
+          "const": "link_preview"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "url": {
+          "$ref": "#/$defs/SafeUrl"
+        },
+        "thumbnailUrl": {
+          "$ref": "#/$defs/SafeUrl"
+        },
+        "metadata": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component",
+        "url"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "section": {
+      "type": "object",
+      "description": "Nhóm component liên quan có tiêu đề.",
+      "properties": {
+        "component": {
+          "const": "section"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "children": {
+          "$ref": "common_types.json#/$defs/ChildList",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "component",
+        "children"
+      ],
+      "allowedChildren": [
+        "text_input",
+        "textarea",
+        "number_input",
+        "phone_input",
+        "email_input",
+        "date_picker",
+        "time_picker",
+        "date_range_picker",
+        "file_upload",
+        "image_upload",
+        "radio_group",
+        "checkbox_group",
+        "dropdown",
+        "multi_select",
+        "segmented_control",
+        "toggle_switch",
+        "slider",
+        "range_slider",
+        "selectable_card_group",
+        "rating",
+        "quick_replies",
+        "action_button",
+        "button_group",
+        "cta_card",
+        "link_button",
+        "confirmation",
+        "feedback",
+        "form",
+        "multi_step_form",
+        "search_input",
+        "info_card",
+        "card_list",
+        "card_grid",
+        "carousel",
+        "accordion",
+        "tabs",
+        "badge",
+        "alert",
+        "key_value_list",
+        "stat_card",
+        "comparison_table",
+        "timeline",
+        "stepper",
+        "progress_bar",
+        "data_table",
+        "bar_chart",
+        "line_chart",
+        "pie_chart",
+        "donut_chart",
+        "area_chart",
+        "calendar",
+        "schedule_list",
+        "map",
+        "image",
+        "image_gallery",
+        "video",
+        "audio",
+        "file_card",
+        "link_preview",
+        "section",
+        "stack",
+        "grid",
+        "divider",
+        "markdown",
+        "code_block"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ]
+    },
+    "stack": {
+      "type": "object",
+      "description": "Xếp các component con theo chiều dọc.",
+      "properties": {
+        "component": {
+          "const": "stack"
+        },
+        "gap": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "children": {
+          "$ref": "common_types.json#/$defs/ChildList",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "component",
+        "children"
+      ],
+      "allowedChildren": [
+        "text_input",
+        "textarea",
+        "number_input",
+        "phone_input",
+        "email_input",
+        "date_picker",
+        "time_picker",
+        "date_range_picker",
+        "file_upload",
+        "image_upload",
+        "radio_group",
+        "checkbox_group",
+        "dropdown",
+        "multi_select",
+        "segmented_control",
+        "toggle_switch",
+        "slider",
+        "range_slider",
+        "selectable_card_group",
+        "rating",
+        "quick_replies",
+        "action_button",
+        "button_group",
+        "cta_card",
+        "link_button",
+        "confirmation",
+        "feedback",
+        "form",
+        "multi_step_form",
+        "search_input",
+        "info_card",
+        "card_list",
+        "card_grid",
+        "carousel",
+        "accordion",
+        "tabs",
+        "badge",
+        "alert",
+        "key_value_list",
+        "stat_card",
+        "comparison_table",
+        "timeline",
+        "stepper",
+        "progress_bar",
+        "data_table",
+        "bar_chart",
+        "line_chart",
+        "pie_chart",
+        "donut_chart",
+        "area_chart",
+        "calendar",
+        "schedule_list",
+        "map",
+        "image",
+        "image_gallery",
+        "video",
+        "audio",
+        "file_card",
+        "link_preview",
+        "section",
+        "stack",
+        "grid",
+        "divider",
+        "markdown",
+        "code_block"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ]
+    },
+    "grid": {
+      "type": "object",
+      "description": "Sắp component con theo lưới responsive.",
+      "properties": {
+        "component": {
+          "const": "grid"
+        },
+        "columns": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6
+        },
+        "gap": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "children": {
+          "$ref": "common_types.json#/$defs/ChildList",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "component",
+        "children"
+      ],
+      "allowedChildren": [
+        "text_input",
+        "textarea",
+        "number_input",
+        "phone_input",
+        "email_input",
+        "date_picker",
+        "time_picker",
+        "date_range_picker",
+        "file_upload",
+        "image_upload",
+        "radio_group",
+        "checkbox_group",
+        "dropdown",
+        "multi_select",
+        "segmented_control",
+        "toggle_switch",
+        "slider",
+        "range_slider",
+        "selectable_card_group",
+        "rating",
+        "quick_replies",
+        "action_button",
+        "button_group",
+        "cta_card",
+        "link_button",
+        "confirmation",
+        "feedback",
+        "form",
+        "multi_step_form",
+        "search_input",
+        "info_card",
+        "card_list",
+        "card_grid",
+        "carousel",
+        "accordion",
+        "tabs",
+        "badge",
+        "alert",
+        "key_value_list",
+        "stat_card",
+        "comparison_table",
+        "timeline",
+        "stepper",
+        "progress_bar",
+        "data_table",
+        "bar_chart",
+        "line_chart",
+        "pie_chart",
+        "donut_chart",
+        "area_chart",
+        "calendar",
+        "schedule_list",
+        "map",
+        "image",
+        "image_gallery",
+        "video",
+        "audio",
+        "file_card",
+        "link_preview",
+        "section",
+        "stack",
+        "grid",
+        "divider",
+        "markdown",
+        "code_block"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ]
+    },
+    "divider": {
+      "type": "object",
+      "description": "Ngăn cách các nhóm nội dung.",
+      "properties": {
+        "component": {
+          "const": "divider"
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form"
+      ],
+      "allowedChildren": []
+    },
+    "markdown": {
+      "type": "object",
+      "description": "Render Markdown đã được sanitize; không chứa HTML hay script.",
+      "properties": {
+        "component": {
+          "const": "markdown"
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 24000
+        }
+      },
+      "required": [
+        "component",
+        "content"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid",
+        "form",
+        "multi_step_form"
+      ],
+      "allowedChildren": []
+    },
+    "code_block": {
+      "type": "object",
+      "description": "Hiển thị code với copy và cuộn ngang riêng.",
+      "properties": {
+        "component": {
+          "const": "code_block"
+        },
+        "code": {
+          "type": "string",
+          "maxLength": 24000
+        },
+        "language": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "component",
+        "code"
+      ],
+      "allowedParents": [
+        "Surface",
+        "section",
+        "stack",
+        "grid"
+      ],
+      "allowedChildren": []
+    },
+    "form_field": {
+      "type": "object",
+      "description": "Wrapper nội bộ cho label, help và lỗi validation. Cần adapter ánh xạ child ID và state thực tế của React. Wrapper nội bộ; không quảng bá trực tiếp nếu renderer chưa đăng ký.",
+      "properties": {
+        "component": {
+          "const": "form_field"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "helperText": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "error": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "child": {
+          "$ref": "common_types.json#/$defs/ComponentId"
+        }
+      },
+      "required": [
+        "component",
+        "child",
+        "label"
+      ],
+      "allowedChildren": [
+        "text_input",
+        "textarea",
+        "number_input",
+        "phone_input",
+        "email_input",
+        "date_picker",
+        "time_picker",
+        "date_range_picker",
+        "file_upload",
+        "image_upload",
+        "radio_group",
+        "checkbox_group",
+        "dropdown",
+        "multi_select",
+        "segmented_control",
+        "toggle_switch",
+        "slider",
+        "range_slider",
+        "selectable_card_group",
+        "rating",
+        "search_input"
+      ],
+      "allowedParents": [
+        "form",
+        "multi_step_form"
+      ]
+    }
+  },
+  "$defs": {
+    "SafeUrl": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https?://[^\\s/]+(?:[^\\s]*)$",
+      "maxLength": 2048,
+      "description": "HTTP(S) only. Runtime must validate origin and destination against trusted policy."
+    },
+    "Option": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 800
+        },
+        "imageUrl": {
+          "$ref": "#/$defs/SafeUrl"
+        },
+        "disabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "label",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "DataRow": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 50,
+      "additionalProperties": {
+        "type": [
+          "string",
+          "number",
+          "boolean",
+          "null"
+        ]
+      }
+    },
+    "Column": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "align": {
+          "type": "string",
+          "enum": [
+            "left",
+            "center",
+            "right"
+          ]
+        }
+      },
+      "required": [
+        "key",
+        "label"
+      ],
+      "additionalProperties": false
+    },
+    "Columns": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Column"
+      },
+      "minItems": 1,
+      "maxItems": 20
+    },
+    "anyComponent": {
+      "oneOf": [
+        {
+          "$ref": "#/components/text_input"
+        },
+        {
+          "$ref": "#/components/textarea"
+        },
+        {
+          "$ref": "#/components/number_input"
+        },
+        {
+          "$ref": "#/components/phone_input"
+        },
+        {
+          "$ref": "#/components/email_input"
+        },
+        {
+          "$ref": "#/components/date_picker"
+        },
+        {
+          "$ref": "#/components/time_picker"
+        },
+        {
+          "$ref": "#/components/date_range_picker"
+        },
+        {
+          "$ref": "#/components/file_upload"
+        },
+        {
+          "$ref": "#/components/image_upload"
+        },
+        {
+          "$ref": "#/components/radio_group"
+        },
+        {
+          "$ref": "#/components/checkbox_group"
+        },
+        {
+          "$ref": "#/components/dropdown"
+        },
+        {
+          "$ref": "#/components/multi_select"
+        },
+        {
+          "$ref": "#/components/segmented_control"
+        },
+        {
+          "$ref": "#/components/toggle_switch"
+        },
+        {
+          "$ref": "#/components/slider"
+        },
+        {
+          "$ref": "#/components/range_slider"
+        },
+        {
+          "$ref": "#/components/selectable_card_group"
+        },
+        {
+          "$ref": "#/components/rating"
+        },
+        {
+          "$ref": "#/components/quick_replies"
+        },
+        {
+          "$ref": "#/components/action_button"
+        },
+        {
+          "$ref": "#/components/button_group"
+        },
+        {
+          "$ref": "#/components/cta_card"
+        },
+        {
+          "$ref": "#/components/link_button"
+        },
+        {
+          "$ref": "#/components/confirmation"
+        },
+        {
+          "$ref": "#/components/feedback"
+        },
+        {
+          "$ref": "#/components/form"
+        },
+        {
+          "$ref": "#/components/multi_step_form"
+        },
+        {
+          "$ref": "#/components/search_input"
+        },
+        {
+          "$ref": "#/components/info_card"
+        },
+        {
+          "$ref": "#/components/card_list"
+        },
+        {
+          "$ref": "#/components/card_grid"
+        },
+        {
+          "$ref": "#/components/carousel"
+        },
+        {
+          "$ref": "#/components/accordion"
+        },
+        {
+          "$ref": "#/components/tabs"
+        },
+        {
+          "$ref": "#/components/badge"
+        },
+        {
+          "$ref": "#/components/alert"
+        },
+        {
+          "$ref": "#/components/key_value_list"
+        },
+        {
+          "$ref": "#/components/stat_card"
+        },
+        {
+          "$ref": "#/components/comparison_table"
+        },
+        {
+          "$ref": "#/components/timeline"
+        },
+        {
+          "$ref": "#/components/stepper"
+        },
+        {
+          "$ref": "#/components/progress_bar"
+        },
+        {
+          "$ref": "#/components/data_table"
+        },
+        {
+          "$ref": "#/components/bar_chart"
+        },
+        {
+          "$ref": "#/components/line_chart"
+        },
+        {
+          "$ref": "#/components/pie_chart"
+        },
+        {
+          "$ref": "#/components/donut_chart"
+        },
+        {
+          "$ref": "#/components/area_chart"
+        },
+        {
+          "$ref": "#/components/calendar"
+        },
+        {
+          "$ref": "#/components/schedule_list"
+        },
+        {
+          "$ref": "#/components/map"
+        },
+        {
+          "$ref": "#/components/image"
+        },
+        {
+          "$ref": "#/components/image_gallery"
+        },
+        {
+          "$ref": "#/components/video"
+        },
+        {
+          "$ref": "#/components/audio"
+        },
+        {
+          "$ref": "#/components/file_card"
+        },
+        {
+          "$ref": "#/components/link_preview"
+        },
+        {
+          "$ref": "#/components/section"
+        },
+        {
+          "$ref": "#/components/stack"
+        },
+        {
+          "$ref": "#/components/grid"
+        },
+        {
+          "$ref": "#/components/divider"
+        },
+        {
+          "$ref": "#/components/markdown"
+        },
+        {
+          "$ref": "#/components/code_block"
+        },
+        {
+          "$ref": "#/components/form_field"
+        }
+      ],
+      "discriminator": {
+        "propertyName": "component"
+      }
+    },
+    "anyFunction": {
+      "not": {}
+    },
+    "OptionList": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Option"
+      },
+      "minItems": 1,
+      "maxItems": 100,
+      "uniqueItems": true
+    },
+    "CardItem": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "imageUrl": {
+          "$ref": "#/$defs/SafeUrl"
+        },
+        "icon": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "url": {
+          "$ref": "#/$defs/SafeUrl"
+        },
+        "disabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [],
+      "additionalProperties": {
+        "type": [
+          "string",
+          "number",
+          "boolean",
+          "null"
+        ]
+      }
+    },
+    "AccordionItem": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 12000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 160
+        }
+      },
+      "required": [],
+      "additionalProperties": {
+        "type": [
+          "string",
+          "number",
+          "boolean",
+          "null"
+        ]
+      }
+    },
+    "KeyValueItem": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "value": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [],
+      "additionalProperties": {
+        "type": [
+          "string",
+          "number",
+          "boolean",
+          "null"
+        ]
+      }
+    },
+    "TimelineItem": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "time": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "maxLength": 80
+        }
+      },
+      "required": [],
+      "additionalProperties": {
+        "type": [
+          "string",
+          "number",
+          "boolean",
+          "null"
+        ]
+      }
+    },
+    "StepItem": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "status": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "value": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [],
+      "additionalProperties": {
+        "type": [
+          "string",
+          "number",
+          "boolean",
+          "null"
+        ]
+      }
+    },
+    "CalendarEvent": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "start": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "end": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000
+        }
+      },
+      "required": [],
+      "additionalProperties": {
+        "type": [
+          "string",
+          "number",
+          "boolean",
+          "null"
+        ]
+      }
+    },
+    "ScheduleItem": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "day": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "startTime": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "endTime": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000
+        }
+      },
+      "required": [],
+      "additionalProperties": {
+        "type": [
+          "string",
+          "number",
+          "boolean",
+          "null"
+        ]
+      }
+    },
+    "MapMarker": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "lat": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "lng": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "latitude": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "longitude": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1000
+        }
+      },
+      "required": [],
+      "additionalProperties": {
+        "type": [
+          "string",
+          "number",
+          "boolean",
+          "null"
+        ]
+      }
+    },
+    "EventAction": {
+      "$ref": "common_types.json#/$defs/Action",
+      "type": "object",
+      "required": [
+        "event"
+      ],
+      "not": {
+        "required": [
+          "functionCall"
+        ]
+      },
+      "description": "A2UI event action; allowlisted name, user activation only."
+    },
+    "ButtonItem": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "maxLength": 240,
+          "minLength": 1
+        },
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        },
+        "variant": {
+          "enum": [
+            "primary",
+            "secondary",
+            "outline",
+            "ghost"
+          ]
+        },
+        "disabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "label",
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "Date": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "Time": {
+      "type": "string",
+      "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d)?$"
+    },
+    "StringSelection": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 160,
+        "minLength": 1
+      },
+      "minItems": 0,
+      "maxItems": 100,
+      "uniqueItems": true
+    },
+    "NumberRange": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "DateRange": {
+      "type": "object",
+      "properties": {
+        "start": {
+          "$ref": "#/$defs/Date"
+        },
+        "end": {
+          "$ref": "#/$defs/Date"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "functions": {}
+}

@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 
 from pydantic import Field, PrivateAttr
 
+from app.core.observability import observe_span, set_span_output
 from app.schemas.tool_plan import ToolAction, ToolPlan
 
 
@@ -337,7 +338,18 @@ class DeterministicToolExecutor(BaseAgent):
                 # Gọi tool
                 tool_fn = self._tools_map[act.tool_name]
                 try:
-                    tool_output = await self._invoke_tool(tool_fn, resolved_args)
+                    with observe_span(
+                        f"deterministic_tool.{act.tool_name}",
+                        as_type="tool",
+                        attributes={
+                            "tool_name": act.tool_name,
+                            "action_id": act.id,
+                            "executor": self.name,
+                        },
+                        input_data=resolved_args,
+                    ) as span:
+                        tool_output = await self._invoke_tool(tool_fn, resolved_args)
+                        set_span_output(span, tool_output, status="SUCCESS")
                     rec["status"] = "SUCCESS"
                     rec["result"] = tool_output
                     results_by_id[act.id] = tool_output

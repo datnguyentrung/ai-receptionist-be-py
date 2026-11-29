@@ -14,21 +14,32 @@ from pathlib import Path
 from typing import Annotated, Any
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from fastapi.responses import StreamingResponse
 from google.adk.agents.run_config import RunConfig, StreamingMode
 from google.adk.artifacts import InMemoryArtifactService
+from google.adk.events import Event, EventActions
 from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
 from pydantic import BaseModel, Field
 
 from app.agent.agent import app as adk_app
+from app.core.observability import set_span_output, trace_request_context
 from app.core.tenant_context import (
     TrustedTenantContext,
     require_internal_tenant_context,
     tenant_context_scope,
 )
+from app.generative_ui import get_generative_ui_service
+from app.generative_ui.models import (
+    A2uiActionRequest,
+    A2uiChatRequest,
+    A2uiChatResponse,
+    A2uiContentBlock,
+    MarkdownContentBlock,
+)
+from app.generative_ui.validator import A2uiValidationFailure
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +81,6 @@ def _status_frame(request_id: str, chat_status: ChatStatus) -> str:
             "message": _STATUS_MESSAGES[chat_status],
         },
     )
-
 
 def _commit_final_response(
     *,
@@ -192,6 +202,82 @@ def _build_user_content(
     return types.Content(role="user", parts=parts)
 
 
+def _scoped_ids(tenant_context: TrustedTenantContext, session_id: str) -> tuple[str, str]:
+    user_id = f"{tenant_context.tenant_id}:{tenant_context.user_id}"
+    scoped_session = (
+        session_id
+        if session_id.startswith(f"{tenant_context.tenant_id}:")
+        else f"{tenant_context.tenant_id}:{session_id}"
+    )
+    return user_id, scoped_session
+
+
+async def _set_a2ui_session_state(
+    runner: Runner,
+    *,
+    scoped_user_id: str,
+    scoped_session_id: str,
+    enabled: bool,
+) -> None:
+    session = await runner.session_service.get_session(
+        app_name=runner.app_name,
+        user_id=scoped_user_id,
+        session_id=scoped_session_id,
+    )
+    if session is None:
+        await runner.session_service.create_session(
+            app_name=runner.app_name,
+            user_id=scoped_user_id,
+            session_id=scoped_session_id,
+            state={"a2ui:enabled": enabled},
+        )
+        return
+    await runner.session_service.append_event(
+        session,
+        Event(
+            author="a2ui_capability",
+            actions=EventActions(state_delta={"a2ui:enabled": enabled}),
+        ),
+    )
+
+
+async def _run_agent_once(
+    *,
+    runner: Runner,
+    tenant_context: TrustedTenantContext,
+    session_id: str,
+    user_content: types.Content,
+    a2ui_enabled: bool,
+) -> tuple[str, str]:
+    scoped_user_id, scoped_session_id = _scoped_ids(tenant_context, session_id)
+    await _set_a2ui_session_state(
+        runner,
+        scoped_user_id=scoped_user_id,
+        scoped_session_id=scoped_session_id,
+        enabled=a2ui_enabled,
+    )
+    draft_response = ""
+    with tenant_context_scope(tenant_context):
+        async for event in runner.run_async(
+            user_id=scoped_user_id,
+            session_id=scoped_session_id,
+            new_message=user_content,
+            run_config=RunConfig(streaming_mode=StreamingMode.NONE),
+        ):
+            content = getattr(event, "content", None)
+            chunks = [
+                part.text
+                for part in (getattr(content, "parts", None) or [])
+                if not getattr(part, "thought", False)
+                and isinstance(getattr(part, "text", None), str)
+            ]
+            if chunks:
+                draft_response = "".join(chunks)
+    if not draft_response.strip():
+        raise ValueError("Empty agent response")
+    return draft_response, scoped_session_id
+
+
 async def _stream_agent_events(
     *,
     runner: Runner,
@@ -208,6 +294,15 @@ async def _stream_agent_events(
         session_id
         if session_id.startswith(f"{tenant_context.tenant_id}:")
         else f"{tenant_context.tenant_id}:{session_id}"
+    )
+
+    # Legacy SSE clients never negotiated A2UI; prevent capability leakage when a
+    # session is reused after a rich HTTP request.
+    await _set_a2ui_session_state(
+        runner,
+        scoped_user_id=scoped_user_id,
+        scoped_session_id=scoped_session_id,
+        enabled=False,
     )
 
     logger.info(
@@ -227,6 +322,8 @@ async def _stream_agent_events(
             "requestId": request_id,
         },
     )
+
+
     yield _status_frame(request_id, ChatStatus.RECEIVED)
     yield _status_frame(request_id, ChatStatus.PROCESSING)
 
@@ -235,82 +332,106 @@ async def _stream_agent_events(
     draft_response = ""
     terminal_status = ChatStatus.FAILED
 
+    user_text_preview = " ".join(
+        p.text for p in (user_content.parts or []) if getattr(p, "text", None)
+    ).strip()
+    root_agent_name = getattr(getattr(adk_app, "root_agent", None), "name", "root_agent")
+
     try:
-        with tenant_context_scope(tenant_context):
-            async for event in runner.run_async(
-                user_id=scoped_user_id,
-                session_id=scoped_session_id,
-                new_message=user_content,
-                run_config=run_config,
-            ):
-                content = getattr(event, "content", None)
-                parts = getattr(content, "parts", None) or []
-
-                text_chunks: list[str] = []
-                has_tool_activity = False
-
-                for part in parts:
-                    if getattr(part, "thought", False):
-                        continue
-                    part_text = getattr(part, "text", None)
-                    if isinstance(part_text, str) and part_text:
-                        text_chunks.append(part_text)
-
-                    fn_call = getattr(part, "function_call", None)
-                    fn_resp = getattr(part, "function_response", None)
-                    if fn_call is not None:
-                        has_tool_activity = True
-                        logger.info(
-                            "AGENT_TOOL_CALL | requestId=%s | author=%s | tool=%s | args=%s",
-                            request_id,
-                            getattr(event, "author", "unknown"),
-                            getattr(fn_call, "name", "unknown"),
-                            json.dumps(getattr(fn_call, "args", {}) or {}, ensure_ascii=False, default=str)[:500],
-                        )
-                    if fn_resp is not None:
-                        has_tool_activity = True
-                        logger.info(
-                            "AGENT_TOOL_RESPONSE | requestId=%s | author=%s | tool=%s | response=%s",
-                            request_id,
-                            getattr(event, "author", "unknown"),
-                            getattr(fn_resp, "name", "unknown"),
-                            json.dumps(getattr(fn_resp, "response", {}) or {}, ensure_ascii=False, default=str)[:700],
-                        )
-
-                if has_tool_activity and last_status != ChatStatus.SEARCHING:
-                    last_status = ChatStatus.SEARCHING
-                    yield _status_frame(request_id, ChatStatus.SEARCHING)
-
-                if text_chunks:
-                    # Internal draft only — never streamed to Mobile before commit.
-                    draft_response = "".join(text_chunks)
-                    if last_status != ChatStatus.GENERATING:
-                        last_status = ChatStatus.GENERATING
-                        yield _status_frame(request_id, ChatStatus.GENERATING)
-
-        final_frame = _commit_final_response(
+        with trace_request_context(
+            trace_name="agent.chat.stream",
             request_id=request_id,
-            content=draft_response,
-        )
-        terminal_status = ChatStatus.COMPLETED
-        total_ms = round((time.perf_counter() - started_at) * 1000)
-        logger.info(
-            "FINAL_RESPONSE_COMMITTED | requestId=%s | totalMs=%s | status=SUCCEEDED",
-            request_id,
-            total_ms,
-        )
-        yield final_frame
-    except Exception as exc:
+            tenant_id=tenant_context.tenant_id,
+            user_id=tenant_context.user_id,
+            session_id=scoped_session_id,
+            conversation_id=session_id,
+            agent_name=root_agent_name,
+            input_data={
+                "message": user_text_preview,
+                "attachmentCount": sum(
+                    1 for p in (user_content.parts or []) if getattr(p, "inline_data", None) is not None
+                ),
+            },
+        ) as root_span:
+            with tenant_context_scope(tenant_context):
+                async for event in runner.run_async(
+                    user_id=scoped_user_id,
+                    session_id=scoped_session_id,
+                    new_message=user_content,
+                    run_config=run_config,
+                ):
+                    content = getattr(event, "content", None)
+                    parts = getattr(content, "parts", None) or []
+
+                    text_chunks: list[str] = []
+                    has_tool_activity = False
+
+                    for part in parts:
+                        if getattr(part, "thought", False):
+                            continue
+                        part_text = getattr(part, "text", None)
+                        if isinstance(part_text, str) and part_text:
+                            text_chunks.append(part_text)
+
+                        fn_call = getattr(part, "function_call", None)
+                        fn_resp = getattr(part, "function_response", None)
+                        if fn_call is not None:
+                            has_tool_activity = True
+                            logger.info(
+                                "AGENT_TOOL_CALL | requestId=%s | author=%s | tool=%s | args=%s",
+                                request_id,
+                                getattr(event, "author", "unknown"),
+                                getattr(fn_call, "name", "unknown"),
+                                json.dumps(getattr(fn_call, "args", {}) or {}, ensure_ascii=False, default=str)[:500],
+                            )
+                        if fn_resp is not None:
+                            has_tool_activity = True
+                            logger.info(
+                                "AGENT_TOOL_RESPONSE | requestId=%s | author=%s | tool=%s | response=%s",
+                                request_id,
+                                getattr(event, "author", "unknown"),
+                                getattr(fn_resp, "name", "unknown"),
+                                json.dumps(getattr(fn_resp, "response", {}) or {}, ensure_ascii=False, default=str)[:700],
+                            )
+
+                    if has_tool_activity and last_status != ChatStatus.SEARCHING:
+                        last_status = ChatStatus.SEARCHING
+                        yield _status_frame(request_id, ChatStatus.SEARCHING)
+
+                    if text_chunks:
+                        # Internal draft only — never streamed to Mobile before commit.
+                        draft_response = "".join(text_chunks)
+                        if last_status != ChatStatus.GENERATING:
+                            last_status = ChatStatus.GENERATING
+                            yield _status_frame(request_id, ChatStatus.GENERATING)
+
+            final_frame = _commit_final_response(
+                request_id=request_id,
+                content=draft_response,
+            )
+            terminal_status = ChatStatus.COMPLETED
+            total_ms = round((time.perf_counter() - started_at) * 1000)
+            set_span_output(
+                root_span,
+                {"status": terminal_status.value, "response": draft_response},
+                total_ms=total_ms,
+            )
+            logger.info(
+                "FINAL_RESPONSE_COMMITTED | requestId=%s | totalMs=%s | status=SUCCEEDED",
+                request_id,
+                total_ms,
+            )
+            yield final_frame
+    except Exception:
         terminal_status = ChatStatus.FAILED
         total_ms = round((time.perf_counter() - started_at) * 1000)
         logger.exception(
-            "CHAT_REQUEST_FAILED | requestId=%s | tenantId=%s | sessionId=%s | userId=%s | totalMs=%s | status=FAILED | error=%s",
+            "CHAT_REQUEST_FAILED | requestId=%s | tenantId=%s | sessionId=%s | userId=%s | totalMs=%s | status=FAILED",
             request_id,
             tenant_context.tenant_id,
             scoped_session_id,
             tenant_context.user_id,
             total_ms,
-            exc,
         )
         yield _sse_frame(
             "error",
@@ -333,6 +454,83 @@ async def _stream_agent_events(
             "status": terminal_status.value,
         },
     )
+
+
+@router.get("/a2ui/catalog/manifest")
+async def get_a2ui_catalog_manifest(
+    tenant_context: Annotated[TrustedTenantContext, Depends(require_internal_tenant_context)],
+):
+    del tenant_context
+    return get_generative_ui_service().manifest
+
+
+@router.post("/chat", response_model=A2uiChatResponse, response_model_by_alias=True)
+async def chat_non_streaming(
+    request: A2uiChatRequest,
+    tenant_context: Annotated[TrustedTenantContext, Depends(require_internal_tenant_context)],
+) -> A2uiChatResponse:
+    service = get_generative_ui_service()
+    enabled = service.is_negotiated(request.capabilities)
+    session_id = (request.session_id or "").strip() or str(uuid4())
+    request_id = (request.request_id or "").strip() or f"req_{uuid4().hex[:12]}"
+    raw, scoped_session_id = await _run_agent_once(
+        runner=get_agent_runner(), tenant_context=tenant_context, session_id=session_id,
+        user_content=_build_user_content(request.message, []), a2ui_enabled=enabled,
+    )
+    blocks, fallback = service.compile_and_remember(
+        raw, enabled=enabled, tenant_id=tenant_context.tenant_id,
+        user_id=tenant_context.user_id, session_id=scoped_session_id,
+    )
+    manifest = service.manifest
+    return A2uiChatResponse(
+        messageId=f"msg_{uuid4().hex}", conversationId=request.conversation_id or session_id,
+        sessionId=scoped_session_id, requestId=request_id,
+        catalogId=manifest.catalog_id if enabled else None,
+        catalogHash=manifest.catalog_hash if enabled else None,
+        content=[MarkdownContentBlock.model_validate(block) if block["type"] == "markdown"
+                 else A2uiContentBlock.model_validate(block) for block in blocks],
+        fallbackUsed=fallback,
+    )
+
+
+@router.post("/actions", response_model=A2uiChatResponse, response_model_by_alias=True)
+async def handle_a2ui_action(
+    request: A2uiActionRequest,
+    tenant_context: Annotated[TrustedTenantContext, Depends(require_internal_tenant_context)],
+) -> A2uiChatResponse:
+    service = get_generative_ui_service()
+    if not service.is_negotiated(request.capabilities):
+        raise HTTPException(status_code=409, detail="A2UI capability was not negotiated")
+    _, scoped_session_id = _scoped_ids(tenant_context, request.session_id)
+    try:
+        record, cached, structured_message = service.authorize_action(
+            tenant_id=tenant_context.tenant_id, user_id=tenant_context.user_id,
+            session_id=scoped_session_id, event_id=request.event_id, action=request.action,
+        )
+    except (A2uiValidationFailure, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if cached is not None:
+        return A2uiChatResponse.model_validate(cached)
+    raw, _ = await _run_agent_once(
+        runner=get_agent_runner(), tenant_context=tenant_context, session_id=scoped_session_id,
+        user_content=_build_user_content(structured_message, []), a2ui_enabled=True,
+    )
+    blocks, fallback = service.compile_and_remember(
+        raw, enabled=True, tenant_id=tenant_context.tenant_id,
+        user_id=tenant_context.user_id, session_id=scoped_session_id,
+    )
+    manifest = service.manifest
+    response = A2uiChatResponse(
+        messageId=f"msg_{uuid4().hex}",
+        conversationId=request.conversation_id or request.session_id,
+        sessionId=scoped_session_id, requestId=f"req_{uuid4().hex[:12]}",
+        catalogId=manifest.catalog_id, catalogHash=manifest.catalog_hash,
+        content=[MarkdownContentBlock.model_validate(block) if block["type"] == "markdown"
+                 else A2uiContentBlock.model_validate(block) for block in blocks],
+        fallbackUsed=fallback,
+    )
+    service.surfaces.commit(record, request.event_id, response.model_dump(by_alias=True))
+    return response
 
 
 @router.post("/chat/stream")

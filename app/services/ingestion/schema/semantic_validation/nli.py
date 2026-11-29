@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
+from app.core.observability import observe_span, set_span_output
 from app.services.ingestion.schema.semantic_validation.models import (
     RULE_VERSION,
     NliScores,
@@ -143,14 +144,25 @@ class TransformersNliVerifier:
     def verify_batch(self, pairs: Sequence[NliPair]) -> list[NliScores]:
         if not pairs:
             return []
-        self._ensure_loaded()
-        order = sorted(range(len(pairs)), key=lambda i: len(pairs[i].premise))
-        results: list[NliScores | None] = [None] * len(pairs)
-        for start in range(0, len(order), self._batch_size):
-            chunk = order[start : start + self._batch_size]
-            for position, scores in zip(chunk, self._infer([pairs[i] for i in chunk])):
-                results[position] = scores
-        return [r for r in results if r is not None]
+        with observe_span(
+            "ingestion.nli.inference",
+            as_type="span",
+            attributes={
+                "model_version": self.model_version,
+                "pair_count": len(pairs),
+                "batch_size": self._batch_size,
+            },
+        ) as span:
+            self._ensure_loaded()
+            order = sorted(range(len(pairs)), key=lambda i: len(pairs[i].premise))
+            results: list[NliScores | None] = [None] * len(pairs)
+            for start in range(0, len(order), self._batch_size):
+                chunk = order[start : start + self._batch_size]
+                for position, scores in zip(chunk, self._infer([pairs[i] for i in chunk])):
+                    results[position] = scores
+            final = [r for r in results if r is not None]
+            set_span_output(span, {"device": self._device, "scored_count": len(final)})
+            return final
 
 
 class CachingNliVerifier:

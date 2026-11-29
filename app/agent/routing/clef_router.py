@@ -8,6 +8,7 @@ import requests
 
 # Import cấu hình ứng dụng (chứa token và account_id của Cloudflare)
 from app.core.config import settings
+from app.core.observability import observe_span, set_span_output
 
 # Import schema chuẩn hóa response của Routing Agent và câu trả lời Clef
 from app.schemas.agent_schema import (
@@ -124,17 +125,24 @@ def route_with_clef(
     )
 
     try:
-        # Gửi POST request tới Cloudflare API với timeout kết nối 2s, đọc 6s
-        response = requests.post(
-            CLEF_URL.format(account_id=account_id),
-            headers={"Authorization": f"Bearer {token}"},
-            json=payload,
-            timeout=(2, 6),
-        )
-        # Bắn lỗi nếu status code là lỗi 4xx hoặc 5xx
-        response.raise_for_status()
-        # Parse dữ liệu response trả về từ Cloudflare dạng JSON
-        raw_json = response.json()
+        with observe_span(
+            "clef.routing",
+            as_type="chain",
+            attributes={"history_count": len(history), "model": "clef"},
+            input_data={"message": message, "history_count": len(history)},
+        ) as span:
+            # Gửi POST request tới Cloudflare API với timeout kết nối 2s, đọc 6s
+            response = requests.post(
+                CLEF_URL.format(account_id=account_id),
+                headers={"Authorization": f"Bearer {token}"},
+                json=payload,
+                timeout=(2, 6),
+            )
+            # Bắn lỗi nếu status code là lỗi 4xx hoặc 5xx
+            response.raise_for_status()
+            # Parse dữ liệu response trả về từ Cloudflare dạng JSON
+            raw_json = response.json()
+            set_span_output(span, {"status_code": response.status_code})
     except Exception as exc:
         # Ghi log lỗi kết nối hoặc HTTP error vào file log.txt
         write_raw_trace(

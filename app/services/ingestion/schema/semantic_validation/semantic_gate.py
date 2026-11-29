@@ -13,6 +13,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from app.core.observability import observe_span, set_span_output
 from app.schemas.ingestion.coverage import PreparedChunk, ValidationIssue
 from app.schemas.ingestion.graph_patch import GraphPatchFragment
 from app.services.ingestion.schema.semantic_validation.claim_builder import (
@@ -175,6 +176,28 @@ class SemanticEvidenceGate:
         self._max_windows = max_windows
 
     async def verify(
+        self,
+        fragment: GraphPatchFragment,
+        chunks: Iterable[PreparedChunk],
+        labels: LabelCatalog | None = None,
+    ) -> SemanticReport:
+        with observe_span(
+            "ingestion.semantic_gate.verify",
+            as_type="chain",
+            attributes={"enforce": self.enforce, "block_uncertain": self.block_uncertain},
+        ) as span:
+            report = await self._verify_impl(fragment, chunks, labels)
+            set_span_output(
+                span,
+                {
+                    "finding_count": len(report.findings),
+                    "unsupported_count": len(report.unsupported),
+                    "nli_available": report.nli_available,
+                },
+            )
+            return report
+
+    async def _verify_impl(
         self,
         fragment: GraphPatchFragment,
         chunks: Iterable[PreparedChunk],

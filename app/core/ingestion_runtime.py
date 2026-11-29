@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from app.core.config import settings
+from app.core.observability import initialize_observability, shutdown_observability
 from app.services.graphrag.embeddings import GeminiEmbeddingProvider
 from app.services.graphrag.graph_store import Neo4jGraphStore
 from app.services.ingestion.engine.graph_store import Neo4jIngestionStore
@@ -248,6 +249,7 @@ async def shutdown_service_container() -> None:
 @asynccontextmanager
 async def runtime_lifespan(app: FastAPI):
     """Lifespan context manager cho FastAPI."""
+    initialize_observability()
     container = await get_service_container()
     app.state.services = container
     app.state.ready = True
@@ -257,6 +259,7 @@ async def runtime_lifespan(app: FastAPI):
     finally:
         app.state.ready = False
         await shutdown_service_container()
+        shutdown_observability(settings.OBSERVABILITY_SHUTDOWN_TIMEOUT_SECONDS)
         logger.info("ADK Runtime đã dừng")
 
 
