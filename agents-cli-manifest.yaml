@@ -1,0 +1,7 @@
+name: ai-receptionist-be-py
+agent_directory: app/agent
+language: python
+base_template: adk_python
+framework: google-adk
+create_params:
+  root_agent_name: root_agent

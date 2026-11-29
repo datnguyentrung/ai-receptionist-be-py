@@ -82,6 +82,7 @@ def _status_frame(request_id: str, chat_status: ChatStatus) -> str:
         },
     )
 
+
 def _commit_final_response(
     *,
     request_id: str,
@@ -106,10 +107,18 @@ def _commit_final_response(
 class AgentFileAttachment(BaseModel):
     """Tệp đính kèm gửi vào phiên chat (ví dụ tài liệu .md/.txt để ingestion)."""
 
-    filename: str = Field(min_length=1, description="Tên file hiển thị (artifact_name).")
-    mime_type: str = Field(default="text/markdown", description="Định dạng MIME của tệp.")
-    text: str | None = Field(default=None, description="Nội dung văn bản UTF-8 trực tiếp.")
-    content_base64: str | None = Field(default=None, description="Nội dung nhị phân mã hóa Base64.")
+    filename: str = Field(
+        min_length=1, description="Tên file hiển thị (artifact_name)."
+    )
+    mime_type: str = Field(
+        default="text/markdown", description="Định dạng MIME của tệp."
+    )
+    text: str | None = Field(
+        default=None, description="Nội dung văn bản UTF-8 trực tiếp."
+    )
+    content_base64: str | None = Field(
+        default=None, description="Nội dung nhị phân mã hóa Base64."
+    )
     file_path: str | None = Field(
         default=None,
         description="Đường dẫn tương đối trong repo (ví dụ: 'docs/cam_nang_taekwondo_van_quan_chi_tiet.md').",
@@ -119,8 +128,12 @@ class AgentFileAttachment(BaseModel):
 class AgentChatRequest(BaseModel):
     """Yêu cầu chat streaming qua SSE với hệ thống ADK Agent."""
 
-    message: str = Field(default="", description="Tin nhắn của người dùng gửi tới Agent.")
-    user_id: str = Field(default="default_user", min_length=1, description="Mã định danh người dùng.")
+    message: str = Field(
+        default="", description="Tin nhắn của người dùng gửi tới Agent."
+    )
+    user_id: str = Field(
+        default="default_user", min_length=1, description="Mã định danh người dùng."
+    )
     session_id: str | None = Field(
         default=None,
         description="Mã phiên hội thoại (nếu bỏ trống hệ thống sẽ tự tạo UUID mới).",
@@ -202,7 +215,9 @@ def _build_user_content(
     return types.Content(role="user", parts=parts)
 
 
-def _scoped_ids(tenant_context: TrustedTenantContext, session_id: str) -> tuple[str, str]:
+def _scoped_ids(
+    tenant_context: TrustedTenantContext, session_id: str
+) -> tuple[str, str]:
     user_id = f"{tenant_context.tenant_id}:{tenant_context.user_id}"
     scoped_session = (
         session_id
@@ -323,7 +338,6 @@ async def _stream_agent_events(
         },
     )
 
-
     yield _status_frame(request_id, ChatStatus.RECEIVED)
     yield _status_frame(request_id, ChatStatus.PROCESSING)
 
@@ -335,7 +349,9 @@ async def _stream_agent_events(
     user_text_preview = " ".join(
         p.text for p in (user_content.parts or []) if getattr(p, "text", None)
     ).strip()
-    root_agent_name = getattr(getattr(adk_app, "root_agent", None), "name", "root_agent")
+    root_agent_name = getattr(
+        getattr(adk_app, "root_agent", None), "name", "root_agent"
+    )
 
     try:
         with trace_request_context(
@@ -349,7 +365,9 @@ async def _stream_agent_events(
             input_data={
                 "message": user_text_preview,
                 "attachmentCount": sum(
-                    1 for p in (user_content.parts or []) if getattr(p, "inline_data", None) is not None
+                    1
+                    for p in (user_content.parts or [])
+                    if getattr(p, "inline_data", None) is not None
                 ),
             },
         ) as root_span:
@@ -382,7 +400,11 @@ async def _stream_agent_events(
                                 request_id,
                                 getattr(event, "author", "unknown"),
                                 getattr(fn_call, "name", "unknown"),
-                                json.dumps(getattr(fn_call, "args", {}) or {}, ensure_ascii=False, default=str)[:500],
+                                json.dumps(
+                                    getattr(fn_call, "args", {}) or {},
+                                    ensure_ascii=False,
+                                    default=str,
+                                )[:500],
                             )
                         if fn_resp is not None:
                             has_tool_activity = True
@@ -391,7 +413,11 @@ async def _stream_agent_events(
                                 request_id,
                                 getattr(event, "author", "unknown"),
                                 getattr(fn_resp, "name", "unknown"),
-                                json.dumps(getattr(fn_resp, "response", {}) or {}, ensure_ascii=False, default=str)[:700],
+                                json.dumps(
+                                    getattr(fn_resp, "response", {}) or {},
+                                    ensure_ascii=False,
+                                    default=str,
+                                )[:700],
                             )
 
                     if has_tool_activity and last_status != ChatStatus.SEARCHING:
@@ -458,7 +484,9 @@ async def _stream_agent_events(
 
 @router.get("/a2ui/catalog/manifest")
 async def get_a2ui_catalog_manifest(
-    tenant_context: Annotated[TrustedTenantContext, Depends(require_internal_tenant_context)],
+    tenant_context: Annotated[
+        TrustedTenantContext, Depends(require_internal_tenant_context)
+    ],
 ):
     del tenant_context
     return get_generative_ui_service().manifest
@@ -467,76 +495,179 @@ async def get_a2ui_catalog_manifest(
 @router.post("/chat", response_model=A2uiChatResponse, response_model_by_alias=True)
 async def chat_non_streaming(
     request: A2uiChatRequest,
-    tenant_context: Annotated[TrustedTenantContext, Depends(require_internal_tenant_context)],
+    tenant_context: Annotated[
+        TrustedTenantContext, Depends(require_internal_tenant_context)
+    ],
 ) -> A2uiChatResponse:
     service = get_generative_ui_service()
     enabled = service.is_negotiated(request.capabilities)
     session_id = (request.session_id or "").strip() or str(uuid4())
     request_id = (request.request_id or "").strip() or f"req_{uuid4().hex[:12]}"
-    raw, scoped_session_id = await _run_agent_once(
-        runner=get_agent_runner(), tenant_context=tenant_context, session_id=session_id,
-        user_content=_build_user_content(request.message, []), a2ui_enabled=enabled,
-    )
-    blocks, fallback = service.compile_and_remember(
-        raw, enabled=enabled, tenant_id=tenant_context.tenant_id,
-        user_id=tenant_context.user_id, session_id=scoped_session_id,
-    )
-    manifest = service.manifest
-    return A2uiChatResponse(
-        messageId=f"msg_{uuid4().hex}", conversationId=request.conversation_id or session_id,
-        sessionId=scoped_session_id, requestId=request_id,
-        catalogId=manifest.catalog_id if enabled else None,
-        catalogHash=manifest.catalog_hash if enabled else None,
-        content=[MarkdownContentBlock.model_validate(block) if block["type"] == "markdown"
-                 else A2uiContentBlock.model_validate(block) for block in blocks],
-        fallbackUsed=fallback,
-    )
+    with trace_request_context(
+        trace_name="tbot.chat",
+        request_id=request_id,
+        tenant_id=tenant_context.tenant_id,
+        user_id=tenant_context.user_id,
+        session_id=session_id,
+        conversation_id=request.conversation_id or session_id,
+        input_data={"message": request.message, "a2ui_enabled": enabled},
+    ) as root_span:
+        raw, scoped_session_id = await _run_agent_once(
+            runner=get_agent_runner(),
+            tenant_context=tenant_context,
+            session_id=session_id,
+            user_content=_build_user_content(request.message, []),
+            a2ui_enabled=enabled,
+        )
+        completed_session = await get_agent_runner().session_service.get_session(
+            app_name=get_agent_runner().app_name,
+            user_id=f"{tenant_context.tenant_id}:{tenant_context.user_id}",
+            session_id=scoped_session_id,
+        )
+        blocks, fallback = service.compile_and_remember(
+            raw,
+            enabled=enabled,
+            tenant_id=tenant_context.tenant_id,
+            user_id=tenant_context.user_id,
+            session_id=scoped_session_id,
+            custom_ui_requested=bool(
+                completed_session
+                and completed_session.state.get("a2ui:presentation_mode")
+                == "GENERATIVE_UI"
+            ),
+            text_requested=any(
+                word in request.message.casefold()
+                for word in ("markdown", "văn bản", "không dùng ui")
+            ),
+        )
+        surfaces = [
+            message["createSurface"]["surfaceId"]
+            for block in blocks
+            if block["type"] == "a2ui"
+            for message in block["messages"]
+            if "createSurface" in message
+        ]
+        if completed_session:
+            await get_agent_runner().session_service.append_event(
+                completed_session,
+                Event(
+                    author="presentation_policy",
+                    actions=EventActions(
+                        state_delta={
+                            "a2ui:presentation_mode": "GENERATIVE_UI"
+                            if surfaces
+                            else "TEXT",
+                            "a2ui:surface_ids": surfaces,
+                            "a2ui:template_id": None,
+                            "a2ui:fallback_used": fallback,
+                        }
+                    ),
+                ),
+            )
+        manifest = service.manifest
+        response = A2uiChatResponse(
+            messageId=f"msg_{uuid4().hex}",
+            conversationId=request.conversation_id or session_id,
+            sessionId=scoped_session_id,
+            requestId=request_id,
+            catalogId=manifest.catalog_id if enabled else None,
+            catalogHash=manifest.catalog_hash if enabled else None,
+            content=[
+                MarkdownContentBlock.model_validate(block)
+                if block["type"] == "markdown"
+                else A2uiContentBlock.model_validate(block)
+                for block in blocks
+            ],
+            fallbackUsed=fallback,
+        )
+        set_span_output(
+            root_span, {"fallback_used": fallback, "block_count": len(blocks)}
+        )
+        return response
 
 
 @router.post("/actions", response_model=A2uiChatResponse, response_model_by_alias=True)
 async def handle_a2ui_action(
     request: A2uiActionRequest,
-    tenant_context: Annotated[TrustedTenantContext, Depends(require_internal_tenant_context)],
+    tenant_context: Annotated[
+        TrustedTenantContext, Depends(require_internal_tenant_context)
+    ],
 ) -> A2uiChatResponse:
     service = get_generative_ui_service()
     if not service.is_negotiated(request.capabilities):
-        raise HTTPException(status_code=409, detail="A2UI capability was not negotiated")
-    _, scoped_session_id = _scoped_ids(tenant_context, request.session_id)
-    try:
-        record, cached, structured_message = service.authorize_action(
-            tenant_id=tenant_context.tenant_id, user_id=tenant_context.user_id,
-            session_id=scoped_session_id, event_id=request.event_id, action=request.action,
+        raise HTTPException(
+            status_code=409, detail="A2UI capability was not negotiated"
         )
-    except (A2uiValidationFailure, ValueError) as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    if cached is not None:
-        return A2uiChatResponse.model_validate(cached)
-    raw, _ = await _run_agent_once(
-        runner=get_agent_runner(), tenant_context=tenant_context, session_id=scoped_session_id,
-        user_content=_build_user_content(structured_message, []), a2ui_enabled=True,
-    )
-    blocks, fallback = service.compile_and_remember(
-        raw, enabled=True, tenant_id=tenant_context.tenant_id,
-        user_id=tenant_context.user_id, session_id=scoped_session_id,
-    )
-    manifest = service.manifest
-    response = A2uiChatResponse(
-        messageId=f"msg_{uuid4().hex}",
-        conversationId=request.conversation_id or request.session_id,
-        sessionId=scoped_session_id, requestId=f"req_{uuid4().hex[:12]}",
-        catalogId=manifest.catalog_id, catalogHash=manifest.catalog_hash,
-        content=[MarkdownContentBlock.model_validate(block) if block["type"] == "markdown"
-                 else A2uiContentBlock.model_validate(block) for block in blocks],
-        fallbackUsed=fallback,
-    )
-    service.surfaces.commit(record, request.event_id, response.model_dump(by_alias=True))
-    return response
+    _, scoped_session_id = _scoped_ids(tenant_context, request.session_id)
+    request_id = f"req_{uuid4().hex[:12]}"
+    with trace_request_context(
+        trace_name="tbot.action",
+        request_id=request_id,
+        tenant_id=tenant_context.tenant_id,
+        user_id=tenant_context.user_id,
+        session_id=scoped_session_id,
+        conversation_id=request.conversation_id or request.session_id,
+        input_data={"event_id": request.event_id},
+    ) as root_span:
+        try:
+            record, cached, structured_message = service.authorize_action(
+                tenant_id=tenant_context.tenant_id,
+                user_id=tenant_context.user_id,
+                session_id=scoped_session_id,
+                event_id=request.event_id,
+                action=request.action,
+            )
+        except (A2uiValidationFailure, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if cached is not None:
+            set_span_output(root_span, {"cache_hit": True})
+            return A2uiChatResponse.model_validate(cached)
+        raw, _ = await _run_agent_once(
+            runner=get_agent_runner(),
+            tenant_context=tenant_context,
+            session_id=scoped_session_id,
+            user_content=_build_user_content(structured_message, []),
+            a2ui_enabled=True,
+        )
+        blocks, fallback = service.compile_and_remember(
+            raw,
+            enabled=True,
+            tenant_id=tenant_context.tenant_id,
+            user_id=tenant_context.user_id,
+            session_id=scoped_session_id,
+        )
+        manifest = service.manifest
+        response = A2uiChatResponse(
+            messageId=f"msg_{uuid4().hex}",
+            conversationId=request.conversation_id or request.session_id,
+            sessionId=scoped_session_id,
+            requestId=request_id,
+            catalogId=manifest.catalog_id,
+            catalogHash=manifest.catalog_hash,
+            content=[
+                MarkdownContentBlock.model_validate(block)
+                if block["type"] == "markdown"
+                else A2uiContentBlock.model_validate(block)
+                for block in blocks
+            ],
+            fallbackUsed=fallback,
+        )
+        service.surfaces.commit(
+            record, request.event_id, response.model_dump(by_alias=True)
+        )
+        set_span_output(
+            root_span,
+            {"cache_hit": False, "fallback_used": fallback, "block_count": len(blocks)},
+        )
+        return response
 
 
 @router.post("/chat/stream")
 async def stream_agent_chat(
     request: AgentChatRequest,
-    tenant_context: Annotated[TrustedTenantContext, Depends(require_internal_tenant_context)],
+    tenant_context: Annotated[
+        TrustedTenantContext, Depends(require_internal_tenant_context)
+    ],
 ) -> StreamingResponse:
     """Chat với ADK Agent qua luồng Server-Sent Events (SSE) dùng JSON payload."""
     session_id = (request.session_id or "").strip() or str(uuid4())
@@ -562,7 +693,9 @@ async def stream_agent_chat(
 
 @router.post("/chat/upload/stream")
 async def stream_agent_chat_with_upload(
-    tenant_context: Annotated[TrustedTenantContext, Depends(require_internal_tenant_context)],
+    tenant_context: Annotated[
+        TrustedTenantContext, Depends(require_internal_tenant_context)
+    ],
     message: Annotated[str, Form()] = "",
     session_id: Annotated[str | None, Form()] = None,
     stream_tokens: Annotated[bool, Form()] = True,
@@ -596,7 +729,9 @@ async def stream_agent_chat_with_upload(
 @router.get("/sessions/{session_id}")
 async def get_agent_session(
     session_id: str,
-    tenant_context: Annotated[TrustedTenantContext, Depends(require_internal_tenant_context)],
+    tenant_context: Annotated[
+        TrustedTenantContext, Depends(require_internal_tenant_context)
+    ],
 ) -> dict[str, Any]:
     """Lấy trạng thái (`state`) và số lượng sự kiện của một phiên chat ADK."""
     runner = get_agent_runner()

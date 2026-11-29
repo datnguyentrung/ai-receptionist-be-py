@@ -8,8 +8,8 @@ from typing import Any
 from app.generative_ui.catalog import load_catalog
 
 
-@lru_cache(maxsize=1)
-def compact_a2ui_instruction() -> str:
+@lru_cache(maxsize=16)
+def compact_a2ui_instruction(capabilities: tuple[str, ...] | None = None) -> str:
     catalog = load_catalog().document
     lines = [
         "\n\n## A2UI 1.0 output capability",
@@ -26,6 +26,8 @@ def compact_a2ui_instruction() -> str:
         "Available components (required properties are shown):",
     ]
     for name, schema in catalog["components"].items():
+        if capabilities and name not in capabilities:
+            continue
         required = [item for item in schema.get("required", []) if item != "component"]
         suffix = f"; required: {', '.join(required)}" if required else ""
         lines.append(f"- {name}: {schema.get('description', '')}{suffix}")
@@ -34,10 +36,17 @@ def compact_a2ui_instruction() -> str:
 
 
 def compose_instruction(base_instruction: str):
-    """Return an ADK instruction provider; A2UI is injected only for opted-in sessions."""
+    """Return an ADK instruction provider; A2UI is injected only when GENERATIVE_UI is active."""
 
     async def provider(context: Any) -> str:
         enabled = bool(context.state.get("a2ui:enabled", False))
-        return base_instruction + (compact_a2ui_instruction() if enabled else "")
+        mode = str(context.state.get("a2ui:presentation_mode", "TEXT"))
+        if not enabled or mode != "GENERATIVE_UI":
+            return base_instruction
+        capabilities = tuple(
+            context.state.get("a2ui:capabilities")
+            or ("markdown", "section", "stack", "comparison_table")
+        )
+        return base_instruction + compact_a2ui_instruction(capabilities)
 
     return provider

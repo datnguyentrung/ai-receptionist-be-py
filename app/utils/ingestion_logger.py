@@ -9,6 +9,25 @@ from pathlib import Path
 from typing import Any
 
 from app.core.rate_limiter import global_rate_limiter
+from app.agent.orchestration.execution_budget import (
+    current_execution_budget,
+    TokenBreakdown,
+)
+from app.agent.orchestration.context_optimizer import project_tool_result
+
+
+def _callback_agent_name(context: Any) -> str:
+    name = getattr(context, "agent_name", None)
+    agent = getattr(context, "agent", None) or getattr(
+        getattr(context, "_invocation_context", None), "agent", None
+    )
+    return str(name or getattr(agent, "name", "unknown"))
+
+
+def _readonly_tool(name: str) -> bool:
+    # Unknown and write operations are deliberately never cached.
+    return name.startswith("search_") or name in {"list_skills", "load_skill_resource"}
+
 
 LOG_FILE = Path(__file__).resolve().parents[2] / "logs" / "log.txt"
 
@@ -797,6 +816,18 @@ def log_ingestion_event(
 def write_raw_trace(header: str, content: Any = None) -> None:
     """Ghi trực tiếp một sự kiện/trace với đầy đủ nội dung vào file log.txt ngay lập tức."""
     try:
+        from app.core.observability import request_log_metadata
+
+        metadata = request_log_metadata()
+        budget = current_execution_budget.get()
+        if budget:
+            metadata.update(
+                invocation_id=budget.invocation_id,
+                execution_path=budget.execution_path,
+                llm_call_index=budget.llm_calls,
+            )
+        if metadata and isinstance(content, dict):
+            content = {**content, "correlation": metadata}
         LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         lines = [f"[{now_str}] === {header} ==="]
@@ -891,8 +922,32 @@ class ADKDetailedLoggerPlugin(BasePlugin):
         self, *, tool: Any, tool_args: Any, tool_context: Any
     ):
         tool_name = getattr(tool, "name", str(tool))
+        budget = current_execution_budget.get()
+        if budget:
+            allowed, reason, cached = await budget.check_and_record_tool_call(
+                agent_id=_callback_agent_name(tool_context),
+                tool_name=tool_name,
+                args=tool_args,
+                read_only=_readonly_tool(tool_name),
+            )
+            if not allowed:
+                write_raw_trace(
+                    "[TOOL BUDGET BLOCKED]", {"tool": tool_name, "reason": reason}
+                )
+                if reason == "DUPLICATE_TOOL_REUSED":
+                    return project_tool_result(cached)
+                return {
+                    "error": reason,
+                    "message": "Dừng công cụ này; chỉ trả lời từ bằng chứng đã có, không thử lại cùng yêu cầu.",
+                }
         write_raw_trace(
-            f"🛠️ [TOOL REQUEST] {tool_name}", {"tool": tool_name, "arguments": tool_args}
+            f"🛠️ [TOOL REQUEST] {tool_name}",
+            {
+                "tool": tool_name,
+                "arguments": tool_args,
+                "agent": _callback_agent_name(tool_context),
+                "invocation_id": getattr(tool_context, "invocation_id", None),
+            },
         )
 
     async def after_tool_callback(
@@ -900,8 +955,23 @@ class ADKDetailedLoggerPlugin(BasePlugin):
     ):
         tool_name = getattr(tool, "name", str(tool))
         write_raw_trace(
-            f"📦 [TOOL RESPONSE] {tool_name}", {"tool": tool_name, "result": result}
+            f"📦 [TOOL RESPONSE] {tool_name}",
+            {
+                "tool": tool_name,
+                "result": result,
+                "agent": _callback_agent_name(tool_context),
+                "invocation_id": getattr(tool_context, "invocation_id", None),
+            },
         )
+        budget = current_execution_budget.get()
+        if (
+            budget
+            and _readonly_tool(tool_name)
+            and not (isinstance(result, dict) and result.get("error"))
+        ):
+            await budget.store_readonly_result(
+                tool_name=tool_name, args=tool_args, result=result
+            )
         stop_turn = should_stop_after_tool_result(result)
         if stop_turn:
             tool_context.actions.skip_summarization = True
@@ -910,9 +980,7 @@ class ADKDetailedLoggerPlugin(BasePlugin):
                 {
                     "tool": tool_name,
                     "nextAction": (
-                        result.get("nextAction")
-                        if isinstance(result, dict)
-                        else None
+                        result.get("nextAction") if isinstance(result, dict) else None
                     ),
                     "reason": (
                         "schema_proposal_pending"
@@ -922,39 +990,83 @@ class ADKDetailedLoggerPlugin(BasePlugin):
                     ),
                 },
             )
-        if tool_name in {
-            "submit_ingestion_batch",
-            "repair_ingestion_batch",
-            "rebase_ingestion",
-            "load_ontology_scopes",
-            "get_ingestion_batch",
-            "apply_schema_proposal",
-            "review_schema_proposal",
-            "create_schema_proposal",
-            "finalize_ingestion",
-            "fill_ingestion",
-        } and not stop_turn:
+        if (
+            tool_name
+            in {
+                "submit_ingestion_batch",
+                "repair_ingestion_batch",
+                "rebase_ingestion",
+                "load_ontology_scopes",
+                "get_ingestion_batch",
+                "apply_schema_proposal",
+                "review_schema_proposal",
+                "create_schema_proposal",
+                "finalize_ingestion",
+                "fill_ingestion",
+            }
+            and not stop_turn
+        ):
             await asyncio.sleep(1.2)
+        if budget:
+            return project_tool_result(result)
 
     async def before_model_callback(self, *, callback_context: Any, llm_request: Any):
+        budget = current_execution_budget.get()
+        if budget:
+            allowed, reason = await budget.acquire_llm_call(
+                _callback_agent_name(callback_context)
+            )
+            if not allowed:
+                from google.adk.models.llm_response import LlmResponse
+                from google.genai import types
+
+                return LlmResponse(
+                    content=types.Content(
+                        role="model",
+                        parts=[
+                            types.Part(
+                                text="Mình đã đạt giới hạn tra cứu cho lượt này. Thông tin chưa được xác nhận cần được kiểm tra thêm."
+                            )
+                        ],
+                    ),
+                    turn_complete=True,
+                )
+            # Project a copy of model-facing history without erasing canonical events.
+            projected = []
+            for content in getattr(llm_request, "contents", []) or []:
+                copy = content.model_copy(deep=True)
+                for part in copy.parts or []:
+                    if part.function_response:
+                        part.function_response.response = project_tool_result(
+                            part.function_response.response
+                        )
+                projected.append(copy)
+            llm_request.contents = projected
         waited = await global_rate_limiter.acquire()
         agent = getattr(callback_context, "agent", None)
         if agent is None:
             inv_ctx = getattr(callback_context, "_invocation_context", None)
             agent = getattr(inv_ctx, "agent", None)
-        agent_name = getattr(agent, "name", "unknown")
+        agent_name = _callback_agent_name(callback_context)
 
         contents = getattr(llm_request, "contents", None) or []
         req_data = {
             "agent": agent_name,
+            "invocation_id": getattr(callback_context, "invocation_id", None),
+            "execution_branch": getattr(
+                getattr(callback_context, "_invocation_context", None), "branch", None
+            ),
             "model": getattr(llm_request, "model", None),
             "contentCount": len(contents),
             "contentPartCount": sum(
                 len(getattr(content, "parts", None) or []) for content in contents
             ),
             "tools": [
-                getattr(t, "name", str(t))
-                for t in (getattr(llm_request, "tools", []) or [])
+                declaration.name
+                for t in (
+                    getattr(getattr(llm_request, "config", None), "tools", []) or []
+                )
+                for declaration in (getattr(t, "function_declarations", None) or [])
             ],
         }
         if waited > 0:
@@ -962,9 +1074,7 @@ class ADKDetailedLoggerPlugin(BasePlugin):
         write_raw_trace(f"📤 [MODEL CALL REQUEST] ({agent_name})", req_data)
 
     async def after_model_callback(self, *, callback_context: Any, llm_response: Any):
-        agent_name = getattr(
-            getattr(callback_context, "agent", None), "name", "unknown"
-        )
+        agent_name = _callback_agent_name(callback_context)
         content = getattr(llm_response, "content", None)
         text = ""
         function_calls = []
@@ -990,6 +1100,20 @@ class ADKDetailedLoggerPlugin(BasePlugin):
         _write_token_usage_trace(
             agent_name, getattr(llm_response, "usage_metadata", None)
         )
+        budget = current_execution_budget.get()
+        usage = getattr(llm_response, "usage_metadata", None)
+        if budget and usage:
+            await budget.record_tokens(
+                TokenBreakdown(
+                    agent_id=agent_name,
+                    llm_call_index=budget.llm_calls,
+                    input_tokens=getattr(usage, "prompt_token_count", 0) or 0,
+                    output_tokens=getattr(usage, "candidates_token_count", 0) or 0,
+                    cached_input_tokens=getattr(usage, "cached_content_token_count", 0)
+                    or 0,
+                    reasoning_tokens=getattr(usage, "thoughts_token_count", 0) or 0,
+                )
+            )
 
     async def on_model_error_callback(
         self, *, callback_context: Any, llm_request: Any, error: Exception
@@ -1018,6 +1142,24 @@ class ADKDetailedLoggerPlugin(BasePlugin):
 
         for attempt in range(1, 4):
             await asyncio.sleep(delay)
+            budget = current_execution_budget.get()
+            if budget:
+                allowed, reason = await budget.acquire_llm_call(agent_name)
+                if not allowed:
+                    from google.adk.models.llm_response import LlmResponse
+                    from google.genai import types
+
+                    return LlmResponse(
+                        content=types.Content(
+                            role="model",
+                            parts=[
+                                types.Part(
+                                    text="Mình chưa thể hoàn tất do giới hạn tra cứu. Vui lòng thử lại sau."
+                                )
+                            ],
+                        ),
+                        turn_complete=True,
+                    )
             try:
                 async for response in llm.generate_content_async(
                     llm_request, stream=False

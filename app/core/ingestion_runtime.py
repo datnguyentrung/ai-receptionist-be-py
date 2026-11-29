@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from app.core.config import settings
-from app.core.observability import initialize_observability, shutdown_observability
+from app.core.observability import initialize_observability, shutdown_observability, observe_span
 from app.services.graphrag.embeddings import GeminiEmbeddingProvider
 from app.services.graphrag.graph_store import Neo4jGraphStore
 from app.services.ingestion.engine.graph_store import Neo4jIngestionStore
@@ -140,15 +140,17 @@ async def build_service_container() -> ServiceContainer:
     )
 
     try:
-        async with engine.connect() as connection:
-            await connection.execute(text("SELECT 1"))
+        with observe_span("runtime.postgres_readiness", as_type="chain"):
+            async with engine.connect() as connection:
+                await connection.execute(text("SELECT 1"))
     except Exception as exc:
         await driver.close()
         await engine.dispose()
         raise RuntimeInitializationError("postgres", exc) from exc
 
     try:
-        await driver.verify_connectivity()
+        with observe_span("runtime.neo4j_readiness", as_type="chain"):
+            await driver.verify_connectivity()
     except Exception as exc:
         await driver.close()
         await engine.dispose()
@@ -181,7 +183,8 @@ async def build_service_container() -> ServiceContainer:
     )
 
     try:
-        await graph_store.ensure_indexes(settings.RAG_EMBEDDING_DIMENSION)
+        with observe_span("runtime.neo4j_indexes", as_type="chain"):
+            await graph_store.ensure_indexes(settings.RAG_EMBEDDING_DIMENSION)
     except Exception as exc:
         await driver.close()
         await engine.dispose()

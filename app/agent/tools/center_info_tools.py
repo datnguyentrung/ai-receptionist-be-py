@@ -1,6 +1,14 @@
 """Các công cụ tra cứu thông tin trung tâm cho Center Info Agent và Chatchit Agent."""
 
 from typing import Any
+import re
+
+from app.agent.orchestration.intent_entity_resolver import (
+    normalize_vi,
+    resolve_entities,
+)
+from app.core.observability import observe_span
+from app.core.tenant_context import require_tenant_context
 
 from app.agent.tools.graphrag_tools import (
     retrieve_scope_knowledge,
@@ -23,7 +31,102 @@ async def search_center_knowledge(query: str) -> dict[str, Any]:
     Args:
         query: Câu hỏi hoặc từ khóa về võ đường, lịch sử, sứ mệnh trung tâm.
     """
-    return await retrieve_scope_knowledge(query, TOOL_SCOPE_MAP["search_center_knowledge"])
+    return await retrieve_scope_knowledge(
+        query, TOOL_SCOPE_MAP["search_center_knowledge"]
+    )
+
+
+def get_branches(
+    query: str = "", branch_ids: list[Any] | None = None
+) -> dict[str, Any]:
+    """Resolve references against the authenticated tenant directory, never numeric IDs.
+
+    Exact references fail closed. IDs are accepted only after membership in the
+    tenant directory has been checked; a display number is never a database ID.
+    """
+    tenant = require_tenant_context()
+    with observe_span("branch.lookup", as_type="chain"):
+        directory = list_resource("/branches")
+        if any(
+            b.get("tenantId") is not None and str(b["tenantId"]) != tenant.tenant_id
+            for b in directory
+        ):
+            raise JavaCatalogError("/branches", 403)
+        refs = resolve_entities(query).branch_refs
+        missing: list[str] = []
+        selected: list[dict[str, Any]] = []
+        if branch_ids is not None:
+            for branch_id in branch_ids:
+                matches = [
+                    b for b in directory if str(b.get("branchId")) == str(branch_id)
+                ]
+                if len(matches) == 1:
+                    selected.extend(matches)
+                else:
+                    missing.append(str(branch_id))
+        elif refs:
+            for ref in refs:
+                number = ref.removeprefix("branch_")
+                matches = [
+                    b
+                    for b in directory
+                    if number
+                    in re.findall(
+                        r"\b(?:co so|chi nhanh|cs)\s*(?:so\s*)?(\d+)\b",
+                        normalize_vi(
+                            str(b.get("name", ""))
+                            + " "
+                            + " ".join(b.get("aliases") or [])
+                        ),
+                    )
+                ]
+                if len(matches) == 1:
+                    selected.extend(matches)
+                else:
+                    missing.append(ref)
+        else:
+            norm = normalize_vi(query)
+            # Resolve official names/aliases first, then explicit location filters.
+            selected = [
+                b
+                for b in directory
+                if any(
+                    normalize_vi(str(alias)) in norm
+                    for alias in [b.get("name", ""), *(b.get("aliases") or [])]
+                    if alias
+                )
+            ]
+            if not selected and (not norm or norm in {"cac co so", "danh sach co so"}):
+                selected = directory
+            if not selected:
+                location = re.split(r"\b(?:o|tai|khu vuc)\b", norm)[-1].strip(" .?")
+                selected = [
+                    b
+                    for b in directory
+                    if location and location in normalize_vi(str(b.get("address", "")))
+                ]
+                if not selected:
+                    missing.append(query)
+        unique = {
+            str(b["branchId"]): b for b in selected if b.get("branchId") is not None
+        }
+        details = [
+            dict(b)
+            if all(key in b for key in ("branchId", "name", "address", "status"))
+            else get_resource(f"/branches/{b['branchId']}")
+            for b in unique.values()
+        ]
+        for expected, detail in zip(unique.values(), details):
+            if not isinstance(detail, dict) or str(detail.get("branchId")) != str(
+                expected["branchId"]
+            ):
+                raise JavaCatalogError("/branches", 502)
+            if (
+                detail.get("tenantId") is not None
+                and str(detail["tenantId"]) != tenant.tenant_id
+            ):
+                raise JavaCatalogError("/branches", 403)
+        return {"branches": details, "missing_entities": missing}
 
 
 def search_center_locations(query: str) -> dict[str, Any]:
@@ -33,9 +136,7 @@ def search_center_locations(query: str) -> dict[str, Any]:
         query: Từ khóa về địa điểm, khu vực hoặc tên cơ sở của trung tâm.
     """
     try:
-        branches = filter_by_query(list_resource("/branches"), query)
-        details = [get_resource(f"/branches/{branch['branchId']}") for branch in branches[:10] if branch.get("branchId")]
-        return tool_result(query, {"branches": details or branches})
+        return tool_result(query, get_branches(query))
     except JavaCatalogError as exc:
         return tool_error(query, exc)
 
@@ -59,7 +160,14 @@ def search_coach_information(query: str) -> dict[str, Any]:
         people = filter_by_query(list_resource("/persons"), query)
         positions = filter_by_query(list_resource("/positions"), query)
         assignments = filter_by_query(list_resource("/course-staff-assignments"), query)
-        return tool_result(query, {"persons": people, "positions": positions, "courseStaffAssignments": assignments})
+        return tool_result(
+            query,
+            {
+                "persons": people,
+                "positions": positions,
+                "courseStaffAssignments": assignments,
+            },
+        )
     except JavaCatalogError as exc:
         return tool_error(query, exc)
 
@@ -70,7 +178,9 @@ async def search_center_facilities(query: str) -> dict[str, Any]:
     Args:
         query: Câu hỏi về trang thiết bị, phòng tập hoặc tiện ích của trung tâm.
     """
-    return await retrieve_scope_knowledge(query, TOOL_SCOPE_MAP["search_center_facilities"])
+    return await retrieve_scope_knowledge(
+        query, TOOL_SCOPE_MAP["search_center_facilities"]
+    )
 
 
 def search_contact_information(query: str) -> dict[str, Any]:

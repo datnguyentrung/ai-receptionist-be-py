@@ -1,0 +1,523 @@
+[
+  {
+    "request_id": "bench_f2bde916f9b1",
+    "spans": [
+      {
+        "id": "b770e953b98c86aa",
+        "traceId": "979ae7067896148e2dd946b659e1bb53",
+        "startTime": "2026-11-29T15:54:48.816000Z",
+        "endTime": "2026-11-29T15:54:48.816000Z",
+        "parentObservationId": "7c1fa8c0e24c565c",
+        "type": "CHAIN",
+        "isRootObservation": false,
+        "name": "a2ui.template.build",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "76a61849b0450581",
+        "traceId": "979ae7067896148e2dd946b659e1bb53",
+        "startTime": "2026-11-29T15:54:48.816000Z",
+        "endTime": "2026-11-29T15:54:49.197000Z",
+        "parentObservationId": "7c1fa8c0e24c565c",
+        "type": "CHAIN",
+        "isRootObservation": false,
+        "name": "a2ui.compile_validate",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "7b1020ea3b00a130",
+        "traceId": "979ae7067896148e2dd946b659e1bb53",
+        "startTime": "2026-11-29T15:54:48.815000Z",
+        "endTime": "2026-11-29T15:54:48.815000Z",
+        "parentObservationId": "7c1fa8c0e24c565c",
+        "type": "CHAIN",
+        "isRootObservation": false,
+        "name": "presentation.policy",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "13ccaaa9e26d100b",
+        "traceId": "979ae7067896148e2dd946b659e1bb53",
+        "startTime": "2026-11-29T15:54:47.834000Z",
+        "endTime": "2026-11-29T15:54:48.388000Z",
+        "parentObservationId": "aea185845561ec07",
+        "type": "SPAN",
+        "isRootObservation": false,
+        "name": "graphrag.embed",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "aea185845561ec07",
+        "traceId": "979ae7067896148e2dd946b659e1bb53",
+        "startTime": "2026-11-29T15:54:47.831000Z",
+        "endTime": "2026-11-29T15:54:48.796000Z",
+        "parentObservationId": "ad1049f2f169b80e",
+        "type": "RETRIEVER",
+        "isRootObservation": false,
+        "name": "graphrag.retrieve",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "00dbdde3101cd491",
+        "traceId": "979ae7067896148e2dd946b659e1bb53",
+        "startTime": "2026-11-29T15:54:41.943000Z",
+        "endTime": "2026-11-29T15:54:47.830000Z",
+        "parentObservationId": "ad1049f2f169b80e",
+        "type": "CHAIN",
+        "isRootObservation": false,
+        "name": "graphrag.service_initialization",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "699a9adefd1e195e",
+        "traceId": "979ae7067896148e2dd946b659e1bb53",
+        "startTime": "2026-11-29T15:54:41.718000Z",
+        "endTime": "2026-11-29T15:54:41.940000Z",
+        "parentObservationId": "01acc62066c63632",
+        "type": "SPAN",
+        "isRootObservation": false,
+        "name": "java_backend.catalog.get",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "7ce6010f8497ee6f",
+        "traceId": "979ae7067896148e2dd946b659e1bb53",
+        "startTime": "2026-11-29T15:54:41.479000Z",
+        "endTime": "2026-11-29T15:54:41.698000Z",
+        "parentObservationId": "01acc62066c63632",
+        "type": "SPAN",
+        "isRootObservation": false,
+        "name": "java_backend.catalog.get",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "5507220a1979cdb8",
+        "traceId": "979ae7067896148e2dd946b659e1bb53",
+        "startTime": "2026-11-29T15:54:32.019000Z",
+        "endTime": "2026-11-29T15:54:41.465000Z",
+        "parentObservationId": "01acc62066c63632",
+        "type": "SPAN",
+        "isRootObservation": false,
+        "name": "java_backend.catalog.get",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "01acc62066c63632",
+        "traceId": "979ae7067896148e2dd946b659e1bb53",
+        "startTime": "2026-11-29T15:54:32.006000Z",
+        "endTime": "2026-11-29T15:54:41.941000Z",
+        "parentObservationId": "ad1049f2f169b80e",
+        "type": "CHAIN",
+        "isRootObservation": false,
+        "name": "branch.lookup",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "ad1049f2f169b80e",
+        "traceId": "979ae7067896148e2dd946b659e1bb53",
+        "startTime": "2026-11-29T15:54:32.005000Z",
+        "endTime": "2026-11-29T15:54:48.803000Z",
+        "parentObservationId": "5ec5a8cfd23b387b",
+        "type": "CHAIN",
+        "isRootObservation": false,
+        "name": "workflow.compare_branches",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "ea2610cb1aa605e3",
+        "traceId": "979ae7067896148e2dd946b659e1bb53",
+        "startTime": "2026-11-29T15:54:32Z",
+        "endTime": "2026-11-29T15:54:32Z",
+        "parentObservationId": "5ec5a8cfd23b387b",
+        "type": "CHAIN",
+        "isRootObservation": false,
+        "name": "adaptive.execution_policy",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "a97530be9ab7958c",
+        "traceId": "979ae7067896148e2dd946b659e1bb53",
+        "startTime": "2026-11-29T15:54:31.944000Z",
+        "endTime": "2026-11-29T15:54:32Z",
+        "parentObservationId": "5ec5a8cfd23b387b",
+        "type": "CHAIN",
+        "isRootObservation": false,
+        "name": "intent.resolution",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "350b5bfa954f5f94",
+        "traceId": "979ae7067896148e2dd946b659e1bb53",
+        "startTime": "2026-11-29T15:54:31.941000Z",
+        "endTime": "2026-11-29T15:54:31.943000Z",
+        "parentObservationId": "5ec5a8cfd23b387b",
+        "type": "CHAIN",
+        "isRootObservation": false,
+        "name": "routing.policy",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "a72745c90266af7c",
+        "traceId": "979ae7067896148e2dd946b659e1bb53",
+        "startTime": "2026-11-29T15:54:30.275000Z",
+        "endTime": "2026-11-29T15:54:31.940000Z",
+        "parentObservationId": "5ec5a8cfd23b387b",
+        "type": "CHAIN",
+        "isRootObservation": false,
+        "name": "clef.routing",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "7c1fa8c0e24c565c",
+        "traceId": "979ae7067896148e2dd946b659e1bb53",
+        "startTime": "2026-11-29T15:54:29.748000Z",
+        "endTime": "2026-11-29T15:54:49.197000Z",
+        "parentObservationId": "f27e0a1494c5a384",
+        "type": "SPAN",
+        "isRootObservation": true,
+        "name": "tbot.chat",
+        "level": "DEFAULT"
+      }
+    ]
+  },
+  {
+    "request_id": "bench_f61c375e495b",
+    "spans": [
+      {
+        "id": "806ad25f73a8c782",
+        "traceId": "277a1418bddc5a2c95765bd5afa08449",
+        "startTime": "2026-11-29T15:54:51.092000Z",
+        "endTime": "2026-11-29T15:54:51.103000Z",
+        "parentObservationId": "8ce4ff8ebf6930a4",
+        "type": "CHAIN",
+        "isRootObservation": false,
+        "name": "a2ui.compile_validate",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "559f08612b1dc316",
+        "traceId": "277a1418bddc5a2c95765bd5afa08449",
+        "startTime": "2026-11-29T15:54:51.092000Z",
+        "endTime": "2026-11-29T15:54:51.092000Z",
+        "parentObservationId": "8ce4ff8ebf6930a4",
+        "type": "CHAIN",
+        "isRootObservation": false,
+        "name": "a2ui.template.build",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "3b28a7cceb11bb1b",
+        "traceId": "277a1418bddc5a2c95765bd5afa08449",
+        "startTime": "2026-11-29T15:54:51.090000Z",
+        "endTime": "2026-11-29T15:54:51.091000Z",
+        "parentObservationId": "8ce4ff8ebf6930a4",
+        "type": "CHAIN",
+        "isRootObservation": false,
+        "name": "presentation.policy",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "9cdf4bccc6fd3ff6",
+        "traceId": "277a1418bddc5a2c95765bd5afa08449",
+        "startTime": "2026-11-29T15:54:50.519000Z",
+        "endTime": "2026-11-29T15:54:51.072000Z",
+        "parentObservationId": "2258ad4b24074c08",
+        "type": "RETRIEVER",
+        "isRootObservation": false,
+        "name": "graphrag.retrieve",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "3fd924d2c659838a",
+        "traceId": "277a1418bddc5a2c95765bd5afa08449",
+        "startTime": "2026-11-29T15:54:50.519000Z",
+        "endTime": "2026-11-29T15:54:50.846000Z",
+        "parentObservationId": "9cdf4bccc6fd3ff6",
+        "type": "SPAN",
+        "isRootObservation": false,
+        "name": "graphrag.embed",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "382cfca81fa1664e",
+        "traceId": "277a1418bddc5a2c95765bd5afa08449",
+        "startTime": "2026-11-29T15:54:50.518000Z",
+        "endTime": "2026-11-29T15:54:50.519000Z",
+        "parentObservationId": "2258ad4b24074c08",
+        "type": "CHAIN",
+        "isRootObservation": false,
+        "name": "graphrag.service_initialization",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "f6fdc893e4f5c7f2",
+        "traceId": "277a1418bddc5a2c95765bd5afa08449",
+        "startTime": "2026-11-29T15:54:50.301000Z",
+        "endTime": "2026-11-29T15:54:50.518000Z",
+        "parentObservationId": "3e4a3504980b7135",
+        "type": "SPAN",
+        "isRootObservation": false,
+        "name": "java_backend.catalog.get",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "2043f1f583768837",
+        "traceId": "277a1418bddc5a2c95765bd5afa08449",
+        "startTime": "2026-11-29T15:54:50.110000Z",
+        "endTime": "2026-11-29T15:54:50.293000Z",
+        "parentObservationId": "3e4a3504980b7135",
+        "type": "SPAN",
+        "isRootObservation": false,
+        "name": "java_backend.catalog.get",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "973e272b2ca376d2",
+        "traceId": "277a1418bddc5a2c95765bd5afa08449",
+        "startTime": "2026-11-29T15:54:49.885000Z",
+        "endTime": "2026-11-29T15:54:50.102000Z",
+        "parentObservationId": "3e4a3504980b7135",
+        "type": "SPAN",
+        "isRootObservation": false,
+        "name": "java_backend.catalog.get",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "3e4a3504980b7135",
+        "traceId": "277a1418bddc5a2c95765bd5afa08449",
+        "startTime": "2026-11-29T15:54:49.877000Z",
+        "endTime": "2026-11-29T15:54:50.518000Z",
+        "parentObservationId": "2258ad4b24074c08",
+        "type": "CHAIN",
+        "isRootObservation": false,
+        "name": "branch.lookup",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "2258ad4b24074c08",
+        "traceId": "277a1418bddc5a2c95765bd5afa08449",
+        "startTime": "2026-11-29T15:54:49.877000Z",
+        "endTime": "2026-11-29T15:54:51.076000Z",
+        "parentObservationId": "a6b6ffa062322be9",
+        "type": "CHAIN",
+        "isRootObservation": false,
+        "name": "workflow.compare_branches",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "0046b584669b9b82",
+        "traceId": "277a1418bddc5a2c95765bd5afa08449",
+        "startTime": "2026-11-29T15:54:49.874000Z",
+        "endTime": "2026-11-29T15:54:49.874000Z",
+        "parentObservationId": "a6b6ffa062322be9",
+        "type": "CHAIN",
+        "isRootObservation": false,
+        "name": "adaptive.execution_policy",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "f53db9ee988c6ef7",
+        "traceId": "277a1418bddc5a2c95765bd5afa08449",
+        "startTime": "2026-11-29T15:54:49.873000Z",
+        "endTime": "2026-11-29T15:54:49.874000Z",
+        "parentObservationId": "a6b6ffa062322be9",
+        "type": "CHAIN",
+        "isRootObservation": false,
+        "name": "intent.resolution",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "6dad4e2f6fab8183",
+        "traceId": "277a1418bddc5a2c95765bd5afa08449",
+        "startTime": "2026-11-29T15:54:49.873000Z",
+        "endTime": "2026-11-29T15:54:49.873000Z",
+        "parentObservationId": "a6b6ffa062322be9",
+        "type": "CHAIN",
+        "isRootObservation": false,
+        "name": "routing.policy",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "a68329b0f7e5eaf9",
+        "traceId": "277a1418bddc5a2c95765bd5afa08449",
+        "startTime": "2026-11-29T15:54:49.291000Z",
+        "endTime": "2026-11-29T15:54:49.872000Z",
+        "parentObservationId": "a6b6ffa062322be9",
+        "type": "CHAIN",
+        "isRootObservation": false,
+        "name": "clef.routing",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "8ce4ff8ebf6930a4",
+        "traceId": "277a1418bddc5a2c95765bd5afa08449",
+        "startTime": "2026-11-29T15:54:49.248000Z",
+        "endTime": "2026-11-29T15:54:51.103000Z",
+        "parentObservationId": "c6c609520cf004cc",
+        "type": "SPAN",
+        "isRootObservation": true,
+        "name": "tbot.chat",
+        "level": "DEFAULT"
+      }
+    ]
+  },
+  {
+    "request_id": "bench_23da8b1d9680",
+    "spans": [
+      {
+        "id": "011b2f332e6246b7",
+        "traceId": "b85c0bd6ac75b7ac83765069c7a1198d",
+        "startTime": "2026-11-29T15:54:52.867000Z",
+        "endTime": "2026-11-29T15:54:52.868000Z",
+        "parentObservationId": "f5953438c4375bee",
+        "type": "CHAIN",
+        "isRootObservation": false,
+        "name": "presentation.policy",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "f2ac64584c2890d6",
+        "traceId": "b85c0bd6ac75b7ac83765069c7a1198d",
+        "startTime": "2026-11-29T15:54:52.279000Z",
+        "endTime": "2026-11-29T15:54:52.636000Z",
+        "parentObservationId": "9f614fbf13d57643",
+        "type": "SPAN",
+        "isRootObservation": false,
+        "name": "graphrag.embed",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "9f614fbf13d57643",
+        "traceId": "b85c0bd6ac75b7ac83765069c7a1198d",
+        "startTime": "2026-11-29T15:54:52.278000Z",
+        "endTime": "2026-11-29T15:54:52.850000Z",
+        "parentObservationId": "ff7cbb37d2974393",
+        "type": "RETRIEVER",
+        "isRootObservation": false,
+        "name": "graphrag.retrieve",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "64dbadba8bdc448a",
+        "traceId": "b85c0bd6ac75b7ac83765069c7a1198d",
+        "startTime": "2026-11-29T15:54:52.278000Z",
+        "endTime": "2026-11-29T15:54:52.278000Z",
+        "parentObservationId": "ff7cbb37d2974393",
+        "type": "CHAIN",
+        "isRootObservation": false,
+        "name": "graphrag.service_initialization",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "219fe08624bd3b7c",
+        "traceId": "b85c0bd6ac75b7ac83765069c7a1198d",
+        "startTime": "2026-11-29T15:54:52.081000Z",
+        "endTime": "2026-11-29T15:54:52.278000Z",
+        "parentObservationId": "5595b511050725e9",
+        "type": "SPAN",
+        "isRootObservation": false,
+        "name": "java_backend.catalog.get",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "69620ef4fd993a76",
+        "traceId": "b85c0bd6ac75b7ac83765069c7a1198d",
+        "startTime": "2026-11-29T15:54:51.894000Z",
+        "endTime": "2026-11-29T15:54:52.072000Z",
+        "parentObservationId": "5595b511050725e9",
+        "type": "SPAN",
+        "isRootObservation": false,
+        "name": "java_backend.catalog.get",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "38e3f193dfe04750",
+        "traceId": "b85c0bd6ac75b7ac83765069c7a1198d",
+        "startTime": "2026-11-29T15:54:51.670000Z",
+        "endTime": "2026-11-29T15:54:51.887000Z",
+        "parentObservationId": "5595b511050725e9",
+        "type": "SPAN",
+        "isRootObservation": false,
+        "name": "java_backend.catalog.get",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "ff7cbb37d2974393",
+        "traceId": "b85c0bd6ac75b7ac83765069c7a1198d",
+        "startTime": "2026-11-29T15:54:51.660000Z",
+        "endTime": "2026-11-29T15:54:52.854000Z",
+        "parentObservationId": "f0784f6f12115808",
+        "type": "CHAIN",
+        "isRootObservation": false,
+        "name": "workflow.compare_branches",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "5595b511050725e9",
+        "traceId": "b85c0bd6ac75b7ac83765069c7a1198d",
+        "startTime": "2026-11-29T15:54:51.660000Z",
+        "endTime": "2026-11-29T15:54:52.278000Z",
+        "parentObservationId": "ff7cbb37d2974393",
+        "type": "CHAIN",
+        "isRootObservation": false,
+        "name": "branch.lookup",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "830bac0ef1786c73",
+        "traceId": "b85c0bd6ac75b7ac83765069c7a1198d",
+        "startTime": "2026-11-29T15:54:51.657000Z",
+        "endTime": "2026-11-29T15:54:51.657000Z",
+        "parentObservationId": "f0784f6f12115808",
+        "type": "CHAIN",
+        "isRootObservation": false,
+        "name": "adaptive.execution_policy",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "4a9ba0845193e07f",
+        "traceId": "b85c0bd6ac75b7ac83765069c7a1198d",
+        "startTime": "2026-11-29T15:54:51.657000Z",
+        "endTime": "2026-11-29T15:54:51.657000Z",
+        "parentObservationId": "f0784f6f12115808",
+        "type": "CHAIN",
+        "isRootObservation": false,
+        "name": "intent.resolution",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "2876f7ac4e1fe3c2",
+        "traceId": "b85c0bd6ac75b7ac83765069c7a1198d",
+        "startTime": "2026-11-29T15:54:51.656000Z",
+        "endTime": "2026-11-29T15:54:51.657000Z",
+        "parentObservationId": "f0784f6f12115808",
+        "type": "CHAIN",
+        "isRootObservation": false,
+        "name": "routing.policy",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "2686b6d091e4de76",
+        "traceId": "b85c0bd6ac75b7ac83765069c7a1198d",
+        "startTime": "2026-11-29T15:54:51.136000Z",
+        "endTime": "2026-11-29T15:54:51.656000Z",
+        "parentObservationId": "f0784f6f12115808",
+        "type": "CHAIN",
+        "isRootObservation": false,
+        "name": "clef.routing",
+        "level": "DEFAULT"
+      },
+      {
+        "id": "f5953438c4375bee",
+        "traceId": "b85c0bd6ac75b7ac83765069c7a1198d",
+        "startTime": "2026-11-29T15:54:51.121000Z",
+        "endTime": "2026-11-29T15:54:52.869000Z",
+        "parentObservationId": "54e139548e0a6fe4",
+        "type": "SPAN",
+        "isRootObservation": true,
+        "name": "tbot.chat",
+        "level": "DEFAULT"
+      }
+    ]
+  }
+]

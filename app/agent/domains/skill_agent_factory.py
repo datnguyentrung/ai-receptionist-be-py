@@ -52,11 +52,24 @@ def create_skill_domain_agent(
         skill_codes=skill_codes,
         additional_tools=additional_tools,
     )
+
+    base_provider = compose_instruction(instruction)
+
+    async def instruction_provider(context):
+        text = await base_provider(context)
+        if context.state.get("adaptive:branch_scope") == name:
+            text += (
+                f"\nĐây là nhánh {name} trong một yêu cầu nhiều domain. "
+                "Chỉ xử lý phần thuộc nhiệm vụ của bạn. Nhánh khác xử lý các phần còn lại. "
+                "Tự khám phá và nạp skill phù hợp trong danh mục của nhánh này."
+            )
+        return text
+
     return Agent(
         name=name,
         model=create_model(),
         description=description,
-        instruction=compose_instruction(instruction),
+        instruction=instruction_provider,
         tools=[toolset],
     )
 

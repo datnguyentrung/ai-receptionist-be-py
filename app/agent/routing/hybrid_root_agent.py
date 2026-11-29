@@ -1,30 +1,51 @@
-"""Hybrid Root: Clef first, LLM fallback."""
+"""Hybrid Root: Multi-label CLEF first, structured LLM fallback, and parallel execution."""
 
 import asyncio
 import logging
+import time
+import os
+import sys
+import hashlib
+from pathlib import Path
+from importlib.metadata import version
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
 
-from google.adk.agents import BaseAgent, InvocationContext
+from google.adk.agents import BaseAgent, InvocationContext, RunConfig
 from google.adk.events import Event, EventActions
+from google.adk.sessions import InMemorySessionService
+from google.genai import types
 
-from app.agent.routing.clef_router import route_with_clef
+from app.agent.routing.criteria_registry import AGENTS
+from app.agent.routing.execution_plan import AgentOutcome, ExecutionPlan, execute_plan
+from app.agent.routing.multi_label_clef import infer_scores
+from app.agent.routing.multi_label_fallback import route_with_llm_fallback
+from app.agent.routing.multi_label_policy import Thresholds, select_routes
+from app.agent.routing.multi_label_schema import MultiRoutingResult
+from app.agent.routing.response_aggregator import aggregate_outcomes
+from app.core.config import settings
+from app.core.observability import observe_span, set_span_output
+from app.core.tenant_context import get_current_tenant_context
 from app.utils.ingestion_logger import write_raw_trace
+from app.agent.orchestration.execution_budget import (
+    BudgetLimits,
+    ExecutionBudget,
+    current_execution_budget,
+)
+from app.generative_ui.presentation_policy import (
+    decide_presentation_mode,
+    requests_generative_ui,
+)
 
 logger = logging.getLogger(__name__)
 
-MIN_CONFIDENCE = 0.5
-
-DIRECT_ROUTES = {
-    "INGESTION_AGENT",
-    "ADMISSION_AGENT",
-    "TUITION_AGENT",
-    "TRAINING_AGENT",
-    "CENTER_INFO_AGENT",
-    "CHATCHIT_AGENT",
-}
-
 FALLBACK_AGENT = "llm_fallback_router"
+
+_CLARIFICATION_TEXT = (
+    "Mình chưa rõ bạn đang cần hỗ trợ về thông tin nào "
+    "(học phí, lịch tập, tư vấn lớp học hay thông tin cơ sở). "
+    "Bạn có thể chia sẻ cụ thể hơn để mình hỗ trợ chính xác nhé!"
+)
 
 
 def extract_message(ctx: InvocationContext) -> str:
@@ -39,7 +60,6 @@ def extract_message(ctx: InvocationContext) -> str:
 def extract_history(ctx: InvocationContext) -> list[dict]:
     history = []
 
-    # Chỉ lấy một phần hội thoại gần đây.
     for event in ctx.session.events[-12:]:
         if not event.content or not event.content.parts:
             continue
@@ -66,8 +86,25 @@ def extract_history(ctx: InvocationContext) -> list[dict]:
     return history
 
 
+def _build_thresholds() -> Thresholds:
+    return Thresholds(
+        meaningful=settings.CLEF_MEANINGFUL_THRESHOLD,
+        agent=settings.CLEF_AGENT_THRESHOLD,
+        clarification=settings.CLEF_CLARIFICATION_THRESHOLD,
+        uncertainty_lower=settings.CLEF_UNCERTAINTY_LOWER_BOUND,
+    )
+
+
+def _extract_event_text(event: Event) -> str:
+    if not event.content or not event.content.parts:
+        return ""
+    return " ".join(
+        part.text for part in event.content.parts if getattr(part, "text", None)
+    ).strip()
+
+
 class HybridRootAgent(BaseAgent):
-    """Điều phối Clef trước, fallback về LLM Router."""
+    """Điều phối Multi-label CLEF, Routing Policy, Execution Planner và LLM Fallback."""
 
     def _resolve_target_agent(self, target_name: str) -> BaseAgent | None:
         """Tìm agent đích trong cây sub-agent hoặc trong các AgentTool của fallback router."""
@@ -78,121 +115,405 @@ class HybridRootAgent(BaseAgent):
         fallback = self.find_agent(FALLBACK_AGENT)
         for tool in getattr(fallback, "tools", None) or []:
             wrapped_agent = getattr(tool, "agent", None)
-            if isinstance(wrapped_agent, BaseAgent) and wrapped_agent.name == target_name:
+            if (
+                isinstance(wrapped_agent, BaseAgent)
+                and wrapped_agent.name == target_name
+            ):
                 return wrapped_agent
         return None
+
+    async def _run_isolated_agent(
+        self,
+        ctx: InvocationContext,
+        target_name: str,
+        deps: dict[str, AgentOutcome],
+    ) -> str:
+        """Chạy một agent trong InvocationContext cô lập để tránh race condition trên session."""
+        target_agent = self._resolve_target_agent(target_name)
+        if target_agent is None:
+            raise RuntimeError(f"Routing target not found: {target_name}")
+
+        base_text = extract_message(ctx)
+        user_content = types.Content(
+            role="user",
+            parts=[
+                types.Part(
+                    text=(
+                        f"{base_text}\n\nBạn đang xử lý nhánh {target_name}. Chỉ trả lời phần yêu cầu thuộc "
+                        "nhiệm vụ của nhánh này; các phần thuộc domain khác đang được nhánh khác xử lý. "
+                        "Chỉ dùng các skill và công cụ trong danh mục của nhánh này. "
+                        "Nếu thiếu thông tin, nêu rõ phần chưa xác nhận; không tìm skill ngoài domain."
+                    )
+                )
+            ],
+        )
+        if deps:
+            dep_notes = "\n".join(
+                f"[{dep_id}]: {outcome.content}"
+                for dep_id, outcome in deps.items()
+                if outcome.content
+            )
+            if dep_notes:
+                base_text = " ".join(
+                    part.text for part in user_content.parts or [] if part.text
+                )
+                user_content = types.Content(
+                    role="user",
+                    parts=[
+                        types.Part(
+                            text=f"{base_text}\n\nThông tin liên quan đã tra cứu:\n{dep_notes}"
+                        )
+                    ],
+                )
+
+        branch_sessions = InMemorySessionService()
+        isolated_session = await branch_sessions.create_session(
+            app_name=ctx.session.app_name,
+            user_id=ctx.session.user_id,
+            session_id=f"{ctx.session.id}:{target_name}",
+            state=dict(ctx.session.state),
+        )
+        isolated_session.events = list(ctx.session.events)
+        # ADK builds model contents from session events, not only user_content.
+        # Rewrite the current user event in this private branch copy so scope
+        # and dependency notes actually reach the model; preserve canonical history.
+        for index in range(len(isolated_session.events) - 1, -1, -1):
+            event = isolated_session.events[index]
+            if event.author == "user" and event.invocation_id == ctx.invocation_id:
+                isolated_session.events[index] = event.model_copy(
+                    update={"content": user_content}
+                )
+                break
+        isolated_session.state["adaptive:branch_scope"] = target_name
+        branch_run_config = (
+            ctx.run_config.model_copy(
+                update={"max_llm_calls": settings.AGENT_MAX_LLM_CALLS}
+            )
+            if ctx.run_config is not None
+            else RunConfig(max_llm_calls=settings.AGENT_MAX_LLM_CALLS)
+        )
+        branch_ctx = ctx.model_copy(
+            update={
+                "session": isolated_session,
+                "session_service": branch_sessions,
+                "branch": f"{ctx.branch}.{target_name}" if ctx.branch else target_name,
+                "invocation_id": f"{ctx.invocation_id}:{target_name}",
+                "agent": target_agent,
+                "user_content": user_content,
+                "run_config": branch_run_config,
+            }
+        )
+
+        chunks: list[str] = []
+        try:
+            async with aclosing(target_agent.run_async(branch_ctx)) as events:
+                async for event in events:
+                    # A nested run_async has no Runner consuming its events.
+                    # Commit tool responses/state to this branch's private ADK
+                    # session, otherwise the next model call sees no progress.
+                    await branch_sessions.append_event(isolated_session, event)
+                    text = _extract_event_text(event)
+                    if text and event.author != "user":
+                        chunks.append(text)
+        except Exception as exc:
+            logger.exception("Isolated agent %s failed", target_name)
+            write_raw_trace(
+                f"❌ [ISOLATED AGENT ERROR] {target_name}",
+                {"error": f"{type(exc).__name__}: {exc}"},
+            )
+            raise
+        return "\n".join(chunks).strip()
+
+    async def _route_request(
+        self,
+        message: str,
+        history: list[dict],
+    ) -> tuple[MultiRoutingResult, dict[str, str]]:
+        tenant_context = get_current_tenant_context()
+        if not message:
+            return (
+                MultiRoutingResult(
+                    targets=[],
+                    routing_mode="CLARIFICATION",
+                    routing_source="CLEF",
+                    fallback_reason="empty_message",
+                ),
+                {},
+            )
+
+        try:
+            scores = await asyncio.to_thread(infer_scores, message, history)
+            with observe_span("routing.policy", as_type="chain") as policy_span:
+                result, needs_fallback, rejected = select_routes(
+                    scores,
+                    tenant_context,
+                    _build_thresholds(),
+                )
+                set_span_output(
+                    policy_span,
+                    {
+                        "result": result.model_dump(),
+                        "needs_fallback": needs_fallback,
+                        "rejected": rejected,
+                    },
+                )
+            if not needs_fallback:
+                return result, rejected
+            fallback_reason = "uncertain_or_no_route"
+        except (OSError, ValueError, TypeError, RuntimeError) as exc:
+            logger.warning("Multi-label CLEF failed; using LLM fallback: %s", exc)
+            write_raw_trace(
+                "⚠️ [HYBRID ROUTER FALLBACK ON CLEF ERROR]",
+                {"error": str(exc)},
+            )
+            fallback_reason = f"clef_error: {exc!s}"
+
+        try:
+            return await route_with_llm_fallback(
+                message=message,
+                history=history,
+                tenant_context=tenant_context,
+                fallback_reason=fallback_reason,
+            )
+        except Exception as exc:
+            logger.exception("Routing fallback unavailable")
+            write_raw_trace("[ROUTING FALLBACK FAILED]", {"reason": type(exc).__name__})
+            return MultiRoutingResult(
+                targets=[],
+                routing_mode="CLARIFICATION",
+                routing_source="LLM_FALLBACK",
+                fallback_reason="routing_fallback_unavailable",
+            ), {}
 
     async def _run_async_impl(
         self,
         ctx: InvocationContext,
     ) -> AsyncGenerator[Event, None]:
+        tenant = get_current_tenant_context()
+        budget = ExecutionBudget(
+            BudgetLimits(
+                max_llm_calls=settings.AGENT_MAX_LLM_CALLS,
+                max_tool_calls=settings.AGENT_MAX_TOOL_CALLS,
+                max_skill_search_calls=settings.AGENT_MAX_SKILL_SEARCH_CALLS,
+                max_identical_tool_calls=settings.AGENT_MAX_IDENTICAL_TOOL_CALLS,
+                max_agent_concurrency=settings.AGENT_MAX_CONCURRENCY,
+                max_tool_concurrency=settings.TOOL_MAX_CONCURRENCY,
+            ),
+            tenant_id=tenant.tenant_id if tenant else "",
+        )
+        token = current_execution_budget.set(budget)
+        budget.invocation_id = ctx.invocation_id
+        try:
+            runtime = {
+                "pid": os.getpid(),
+                "python": sys.executable,
+                "cwd": os.getcwd(),
+                "module": __file__,
+                "module_sha256": hashlib.sha256(
+                    Path(__file__).read_bytes()
+                ).hexdigest(),
+                "versions": {
+                    name: version(name)
+                    for name in (
+                        "google-adk",
+                        "langfuse",
+                        "openinference-instrumentation-google-adk",
+                    )
+                },
+                "flags": {
+                    name: getattr(settings, name)
+                    for name in (
+                        "CONDITIONAL_A2UI_ENABLED",
+                        "A2UI_GENERATIVE_MODE_ENABLED",
+                    )
+                },
+            }
+            write_raw_trace("[RUNTIME ENVIRONMENT]", runtime)
+            yield Event(
+                author=self.name,
+                invocation_id=ctx.invocation_id,
+                actions=EventActions(
+                    state_delta={
+                        "adaptive:result": None,
+                        "adaptive:intent": None,
+                        "adaptive:execution_path": "AGENTIC_PATH",
+                        "adaptive:referenced_branches": [],
+                        "adaptive:runtime": runtime,
+                        "a2ui:presentation_mode": "TEXT",
+                    }
+                ),
+            )
+            async with asyncio.timeout(budget.limits.deadline_seconds):
+                async for event in self._run_routed_impl(ctx):
+                    yield event
+        except TimeoutError:
+            yield Event(
+                author=self.name,
+                invocation_id=ctx.invocation_id,
+                content=types.Content(
+                    role="model",
+                    parts=[
+                        types.Part(
+                            text="Mình chưa hoàn tất tra cứu trong thời gian cho phép. Bạn vui lòng thu hẹp yêu cầu nhé."
+                        )
+                    ],
+                ),
+            )
+        finally:
+            summary = budget.summary()
+            write_raw_trace("[EXECUTION BUDGET]", summary)
+            current_execution_budget.reset(token)
+        yield Event(
+            author=self.name,
+            invocation_id=ctx.invocation_id,
+            actions=EventActions(state_delta={"adaptive:telemetry": summary}),
+        )
 
+    async def _run_routed_impl(
+        self,
+        ctx: InvocationContext,
+    ) -> AsyncGenerator[Event, None]:
         message = extract_message(ctx)
         history = extract_history(ctx)
 
-        target_name = FALLBACK_AGENT
-        source = "llm_fallback"
-        confidence = None
-        meaningful = None
-        reason = "empty_message"
-
         write_raw_trace(
             "🧭 [HYBRID ROUTER EVALUATING]",
-            {
-                "userMessage": message,
-                "historyCount": len(history),
-            },
+            {"userMessage": message, "historyCount": len(history)},
         )
 
-        if message:
-            try:
-                # requests chạy trong thread,
-                # không chặn event loop của ADK.
-                result = await asyncio.to_thread(
-                    route_with_clef,
-                    message,
-                    history,
-                )
+        routing_result, rejected = await self._route_request(message, history)
 
-                confidence = result["confidence"]
-                meaningful = result["meaningful"]
-                chosen = result["target"]
+        presentation = decide_presentation_mode(
+            a2ui_enabled=bool(ctx.session.state.get("a2ui:enabled")),
+            generative_mode_enabled=settings.A2UI_GENERATIVE_MODE_ENABLED,
+            custom_ui_requested=requests_generative_ui(message),
+        )
+        yield Event(
+            author=self.name,
+            invocation_id=ctx.invocation_id,
+            actions=EventActions(
+                state_delta={"a2ui:presentation_mode": presentation.mode.value}
+            ),
+        )
 
-                if (
-                    confidence >= MIN_CONFIDENCE
-                    and meaningful >= 0.5
-                    and chosen in DIRECT_ROUTES
-                ):
-                    target_name = chosen
-                    source = "clef"
-                    reason = "accepted"
-                else:
-                    reason = (
-                        f"low_confidence_or_unclear (confidence={confidence}, "
-                        f"meaningful={meaningful}, target={chosen})"
-                    )
-
-            except (OSError, ValueError, TypeError, RuntimeError) as exc:
-                # Chỉ bắt lỗi ở tầng Clef.
-                # Không bắt lỗi từ sub-agent nghiệp vụ.
-                reason = f"clef_error: {exc!s}"
-                logger.warning(
-                    "Clef routing failed; using LLM fallback: %s",
-                    exc,
-                )
-                write_raw_trace(
-                    "⚠️ [HYBRID ROUTER FALLBACK ON CLEF ERROR]",
-                    {"error": str(exc), "fallbackAgent": FALLBACK_AGENT},
-                )
-
-        routing_decision = {
-            "source": source,
-            "target": target_name,
-            "confidence": confidence,
-            "meaningful": meaningful,
-            "reason": reason,
-        }
-
-        logger.info(
-            "Routing source=%s target=%s confidence=%s reason=%s",
-            source,
-            target_name,
-            confidence,
-            reason,
+        execution_mode = (
+            "NONE"
+            if not routing_result.targets
+            else "SINGLE"
+            if len(routing_result.targets) == 1
+            else "PARALLEL"
         )
 
         write_raw_trace(
             "🚀 [HYBRID ROUTER DECISION]",
-            routing_decision,
+            {
+                **routing_result.model_dump(),
+                "rejected": rejected,
+                "execution_mode": execution_mode,
+            },
         )
 
-        # Lưu metadata vào ADK Session thông qua Event.
         yield Event(
             author=self.name,
             invocation_id=ctx.invocation_id,
             actions=EventActions(
                 state_delta={
-                    "routing:last_source": source,
-                    "routing:last_target": target_name,
-                    "routing:last_confidence": confidence,
-                    "routing:last_reason": reason,
+                    "routing:last_source": routing_result.routing_source,
+                    "routing:last_targets": routing_result.targets,
+                    "routing:last_primary_target": routing_result.primary_target,
+                    "routing:last_mode": routing_result.routing_mode,
+                    "routing:last_execution_mode": execution_mode,
+                    "routing:last_reason": routing_result.fallback_reason or "accepted",
                 },
             ),
         )
 
-        target_agent = self._resolve_target_agent(target_name)
+        if not routing_result.targets:
+            yield Event(
+                author=self.name,
+                invocation_id=ctx.invocation_id,
+                content=types.Content(
+                    role="model",
+                    parts=[types.Part(text=_CLARIFICATION_TEXT)],
+                ),
+            )
+            return
 
-        if target_agent is None:
-            err_msg = f"Routing target not found: {target_name}"
-            write_raw_trace("❌ [HYBRID ROUTER TARGET NOT FOUND]", {"error": err_msg})
-            raise RuntimeError(err_msg)
+        if len(routing_result.targets) == 1:
+            target_name = routing_result.targets[0]
+            target_agent = self._resolve_target_agent(target_name)
+            if target_agent is None:
+                raise RuntimeError(f"Routing target not found: {target_name}")
+            async with aclosing(target_agent.run_async(ctx)) as events:
+                async for event in events:
+                    yield event
+            return
 
-        write_raw_trace(
-            f"🔀 [HYBRID ROUTER DISPATCHING] {target_name}",
-            {"target": target_name, "source": source},
+        # Multi-agent execution with dependency-aware parallel scheduler.
+        targets_tuple = tuple(routing_result.targets)
+        target_set = set(targets_tuple)
+        dependencies = {
+            t: tuple(
+                d for d in getattr(AGENTS[t], "dependencies", ()) if d in target_set
+            )
+            for t in targets_tuple
+            if any(d in target_set for d in getattr(AGENTS[t], "dependencies", ()))
+        }
+        plan = ExecutionPlan(
+            targets=targets_tuple,
+            dependencies=dependencies,
+            max_concurrency=settings.AGENT_MAX_CONCURRENCY,
         )
 
-        # Chuyển tiếp toàn bộ event của sub-agent.
-        async with aclosing(target_agent.run_async(ctx)) as events:
-            async for event in events:
-                yield event
+        with observe_span("execution.planning", as_type="chain") as plan_span:
+            set_span_output(
+                plan_span,
+                {
+                    "targets": list(plan.targets),
+                    "dependencies": {k: list(v) for k, v in plan.dependencies.items()},
+                    "max_concurrency": plan.max_concurrency,
+                },
+            )
+
+        wall_start = time.monotonic()
+
+        with observe_span("agents.parallel_execution", as_type="chain") as exec_span:
+            outcomes = await execute_plan(
+                plan,
+                lambda target, deps: self._run_isolated_agent(ctx, target, deps),
+            )
+            wall_ms = (time.monotonic() - wall_start) * 1000
+            set_span_output(
+                exec_span,
+                {
+                    "wall_clock_ms": wall_ms,
+                    "outcomes": [
+                        {
+                            "agent_id": o.agent_id,
+                            "status": o.status,
+                            "duration_ms": o.duration_ms,
+                            "error": o.error,
+                        }
+                        for o in outcomes
+                    ],
+                },
+            )
+
+        aggregated = aggregate_outcomes(outcomes, wall_clock_ms=wall_ms)
+        write_raw_trace(
+            "📦 [PARALLEL AGGREGATION]",
+            {
+                "status": aggregated.status,
+                "succeeded": aggregated.succeeded_agents,
+                "failed": aggregated.failed_agents,
+                "wall_ms": wall_ms,
+            },
+        )
+        yield Event(
+            author=self.name,
+            invocation_id=ctx.invocation_id,
+            content=types.Content(
+                role="model",
+                parts=[types.Part(text=aggregated.content)],
+            ),
+        )

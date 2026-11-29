@@ -74,7 +74,16 @@ class JavaCatalogClient:
     def get_page(self, path: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         payload = self.get(path, {"page": 0, "size": 100, **(params or {})})
         if isinstance(payload, dict) and isinstance(payload.get("content"), list):
-            return [item for item in payload["content"] if isinstance(item, dict)]
+            items = [item for item in payload["content"] if isinstance(item, dict)]
+            page = int((params or {}).get("page", 0))
+            total_pages = int(payload.get("totalPages", page + 1))
+            while page + 1 < total_pages:
+                page += 1
+                next_page = self.get(path, {"size": 100, **(params or {}), "page": page})
+                if not isinstance(next_page, dict) or not isinstance(next_page.get("content"), list):
+                    raise JavaCatalogError(path, 502)
+                items.extend(item for item in next_page["content"] if isinstance(item, dict))
+            return items
         return payload if isinstance(payload, list) else []
 
     def get_many(self, paths: Iterable[str]) -> dict[str, Any]:

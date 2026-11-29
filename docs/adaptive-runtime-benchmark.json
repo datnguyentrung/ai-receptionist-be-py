@@ -1,0 +1,650 @@
+[
+  {
+    "request_id": "bench_74f1aac4d25c",
+    "a2ui_requested": true,
+    "latency_seconds": 8.67,
+    "status_code": 200,
+    "session_state_status": 200,
+    "message": "So sánh cơ sở 1 và 2",
+    "response": {
+      "messageId": "msg_7f55061bcd4b40d6b5fa8b9876688786",
+      "conversationId": "bench_74f1aac4d25c",
+      "sessionId": "00000000-0000-4000-8000-000000000001:bench_74f1aac4d25c",
+      "requestId": "bench_74f1aac4d25c",
+      "role": "assistant",
+      "schemaVersion": "1.0",
+      "catalogId": "https://taeklink.vn/a2ui/catalogs/tbot-generative-ui/v2/catalog.json",
+      "catalogHash": "cc53ae15bcc91d47d18838f2d5589fcf8467dff1d3415f96cb5121429e21d262",
+      "content": [
+        {
+          "type": "a2ui",
+          "messages": [
+            {
+              "version": "1.0",
+              "createSurface": {
+                "surfaceId": "branch-cmp-a47cc01f",
+                "catalogId": "https://taeklink.vn/a2ui/catalogs/tbot-generative-ui/v2/catalog.json",
+                "components": [
+                  {
+                    "id": "root",
+                    "component": "comparison_table",
+                    "columns": [
+                      {
+                        "key": "criterion",
+                        "label": "Tiêu chí"
+                      },
+                      {
+                        "key": "b_0",
+                        "label": "Cơ sở 1"
+                      },
+                      {
+                        "key": "b_1",
+                        "label": "Cơ sở 2"
+                      }
+                    ],
+                    "rows": [
+                      {
+                        "criterion": "Địa chỉ",
+                        "b_0": "Sân chơi tòa CT2A KĐT Văn Quán",
+                        "b_1": "40-TT4C khu đô thị Văn Quán, Hà Đông, Hà Nội"
+                      },
+                      {
+                        "criterion": "Trạng thái",
+                        "b_0": "OPERATING",
+                        "b_1": "OPERATING"
+                      },
+                      {
+                        "criterion": "Cơ sở vật chất",
+                        "b_0": "Chưa có thông tin xác nhận.",
+                        "b_1": "Sàn thảm tập luyện Taekwondo: Phòng tập tại Cơ sở 2 – Văn Quán được trang bị sàn thảm chuyên dụng phục vụ tập luyện Taekwondo. [8ece0216-feaf-4fe2-a748-2bd8277a1d47:00000000-0000-4000-8000-000000000001:chunk:8ece0216-feaf-4fe2-a748-2bd8277a1d47, Sàn thảm tập luyện Taekwondo — Sàn thảm tập luyện Taekwondo] (Nguồn không nêu thời điểm hiệu lực; không thể khẳng định thông tin còn hiện hành.)"
+                      }
+                    ]
+                  }
+                ],
+                "dataModel": {}
+              }
+            }
+          ]
+        }
+      ],
+      "fallbackUsed": false
+    },
+    "state": {
+      "a2ui:enabled": true,
+      "adaptive:result": {
+        "workflow_id": "COMPARE_BRANCHES",
+        "status": "PARTIAL",
+        "branches": [
+          {
+            "branchId": 1,
+            "name": "Cơ sở 1",
+            "address": "Sân chơi tòa CT2A KĐT Văn Quán",
+            "hotline": null,
+            "status": "OPERATING",
+            "facilities": "Chưa có thông tin xác nhận."
+          },
+          {
+            "branchId": 2,
+            "name": "Cơ sở 2",
+            "address": "40-TT4C khu đô thị Văn Quán, Hà Đông, Hà Nội",
+            "hotline": null,
+            "status": "OPERATING",
+            "facilities": "Sàn thảm tập luyện Taekwondo: Phòng tập tại Cơ sở 2 – Văn Quán được trang bị sàn thảm chuyên dụng phục vụ tập luyện Taekwondo. [8ece0216-feaf-4fe2-a748-2bd8277a1d47:00000000-0000-4000-8000-000000000001:chunk:8ece0216-feaf-4fe2-a748-2bd8277a1d47, Sàn thảm tập luyện Taekwondo — Sàn thảm tập luyện Taekwondo] (Nguồn không nêu thời điểm hiệu lực; không thể khẳng định thông tin còn hiện hành.)"
+          }
+        ],
+        "evidence": [
+          {
+            "source": "graphrag",
+            "entity_type": "BRANCH",
+            "entity_id": "2",
+            "facts": {
+              "statement": "Sàn thảm tập luyện Taekwondo: Phòng tập tại Cơ sở 2 – Văn Quán được trang bị sàn thảm chuyên dụng phục vụ tập luyện Taekwondo.",
+              "currentness_note": "Nguồn không nêu thời điểm hiệu lực; không thể khẳng định thông tin còn hiện hành."
+            },
+            "citation_ids": [
+              "8ece0216-feaf-4fe2-a748-2bd8277a1d47:00000000-0000-4000-8000-000000000001:chunk:8ece0216-feaf-4fe2-a748-2bd8277a1d47",
+              "Sàn thảm tập luyện Taekwondo — Sàn thảm tập luyện Taekwondo"
+            ]
+          }
+        ],
+        "missing_fields": [
+          "branch:1:facilities"
+        ],
+        "warnings": [],
+        "markdown": "| Tiêu chí | Cơ sở 1 | Cơ sở 2 |\n|---|---|---|\n| Địa chỉ | Sân chơi tòa CT2A KĐT Văn Quán | 40-TT4C khu đô thị Văn Quán, Hà Đông, Hà Nội |\n| Trạng thái | OPERATING | OPERATING |\n| Cơ sở vật chất | Chưa có thông tin xác nhận. | Sàn thảm tập luyện Taekwondo: Phòng tập tại Cơ sở 2 – Văn Quán được trang bị sàn thảm chuyên dụng phục vụ tập luyện Taekwondo. [8ece0216-feaf-4fe2-a748-2bd8277a1d47:00000000-0000-4000-8000-000000000001:chunk:8ece0216-feaf-4fe2-a748-2bd8277a1d47, Sàn thảm tập luyện Taekwondo — Sàn thảm tập luyện Taekwondo] (Nguồn không nêu thời điểm hiệu lực; không thể khẳng định thông tin còn hiện hành.) |"
+      },
+      "adaptive:intent": "COMPARE_BRANCHES",
+      "adaptive:execution_path": "FAST_PATH",
+      "adaptive:referenced_branches": [],
+      "adaptive:runtime": {
+        "pid": 27684,
+        "python": "C:\\Users\\Dat Nguyen\\miniconda3\\python.exe",
+        "cwd": "D:\\TKD_Van_Quan\\ai-receptionist-be-py",
+        "module": "D:\\TKD_Van_Quan\\ai-receptionist-be-py\\app\\agent\\routing\\hybrid_root_agent.py",
+        "module_sha256": "4b0696fa5ead89b82446a511c17f88e3c7b36cd5f4ada6abe4c27c2ecf1c99c4",
+        "versions": {
+          "google-adk": "2.15.1",
+          "langfuse": "5.2.0",
+          "openinference-instrumentation-google-adk": "1.1.9"
+        },
+        "flags": {
+          "ADAPTIVE_EXECUTION_ENABLED": true,
+          "FAST_PATH_ENABLED": true,
+          "INTENT_AWARE_SKILL_LOADING_ENABLED": true,
+          "CONDITIONAL_A2UI_ENABLED": true,
+          "A2UI_TEMPLATE_MODE_ENABLED": true,
+          "A2UI_GENERATIVE_MODE_ENABLED": true
+        }
+      },
+      "a2ui:presentation_mode": "TEMPLATE_UI",
+      "routing:last_source": "CLEF",
+      "routing:last_targets": [
+        "CENTER_INFO_AGENT"
+      ],
+      "routing:last_mode": "SINGLE",
+      "routing:last_primary_target": "CENTER_INFO_AGENT",
+      "routing:last_execution_mode": "SEQUENTIAL",
+      "adaptive:last_branches": [
+        {
+          "branchId": 1,
+          "name": "Cơ sở 1"
+        },
+        {
+          "branchId": 2,
+          "name": "Cơ sở 2"
+        }
+      ],
+      "adaptive:telemetry": {
+        "llm_call_count": 0,
+        "tool_call_count": 2,
+        "skill_load_count": 0,
+        "skill_activation_count": 0,
+        "skill_search_count": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cached_tokens": 0,
+        "budget_exhausted": false,
+        "exhaustion_reason": null
+      },
+      "a2ui:surface_ids": [
+        "branch-cmp-a47cc01f"
+      ],
+      "a2ui:template_id": "BranchComparison",
+      "a2ui:fallback_used": false
+    }
+  },
+  {
+    "request_id": "bench_131340a4300a",
+    "a2ui_requested": true,
+    "latency_seconds": 3.234,
+    "status_code": 200,
+    "session_state_status": 200,
+    "message": "So sánh cơ sở 1 và 2",
+    "response": {
+      "messageId": "msg_3c84813a84f844039d7240485c56e982",
+      "conversationId": "bench_131340a4300a",
+      "sessionId": "00000000-0000-4000-8000-000000000001:bench_131340a4300a",
+      "requestId": "bench_131340a4300a",
+      "role": "assistant",
+      "schemaVersion": "1.0",
+      "catalogId": "https://taeklink.vn/a2ui/catalogs/tbot-generative-ui/v2/catalog.json",
+      "catalogHash": "cc53ae15bcc91d47d18838f2d5589fcf8467dff1d3415f96cb5121429e21d262",
+      "content": [
+        {
+          "type": "a2ui",
+          "messages": [
+            {
+              "version": "1.0",
+              "createSurface": {
+                "surfaceId": "branch-cmp-a2fa0d04",
+                "catalogId": "https://taeklink.vn/a2ui/catalogs/tbot-generative-ui/v2/catalog.json",
+                "components": [
+                  {
+                    "id": "root",
+                    "component": "comparison_table",
+                    "columns": [
+                      {
+                        "key": "criterion",
+                        "label": "Tiêu chí"
+                      },
+                      {
+                        "key": "b_0",
+                        "label": "Cơ sở 1"
+                      },
+                      {
+                        "key": "b_1",
+                        "label": "Cơ sở 2"
+                      }
+                    ],
+                    "rows": [
+                      {
+                        "criterion": "Địa chỉ",
+                        "b_0": "Sân chơi tòa CT2A KĐT Văn Quán",
+                        "b_1": "40-TT4C khu đô thị Văn Quán, Hà Đông, Hà Nội"
+                      },
+                      {
+                        "criterion": "Trạng thái",
+                        "b_0": "OPERATING",
+                        "b_1": "OPERATING"
+                      },
+                      {
+                        "criterion": "Cơ sở vật chất",
+                        "b_0": "Chưa có thông tin xác nhận.",
+                        "b_1": "Sàn thảm tập luyện Taekwondo: Phòng tập tại Cơ sở 2 – Văn Quán được trang bị sàn thảm chuyên dụng phục vụ tập luyện Taekwondo. [8ece0216-feaf-4fe2-a748-2bd8277a1d47:00000000-0000-4000-8000-000000000001:chunk:8ece0216-feaf-4fe2-a748-2bd8277a1d47, Sàn thảm tập luyện Taekwondo — Sàn thảm tập luyện Taekwondo] (Nguồn không nêu thời điểm hiệu lực; không thể khẳng định thông tin còn hiện hành.)"
+                      }
+                    ]
+                  }
+                ],
+                "dataModel": {}
+              }
+            }
+          ]
+        }
+      ],
+      "fallbackUsed": false
+    },
+    "state": {
+      "a2ui:enabled": true,
+      "adaptive:result": {
+        "workflow_id": "COMPARE_BRANCHES",
+        "status": "PARTIAL",
+        "branches": [
+          {
+            "branchId": 1,
+            "name": "Cơ sở 1",
+            "address": "Sân chơi tòa CT2A KĐT Văn Quán",
+            "hotline": null,
+            "status": "OPERATING",
+            "facilities": "Chưa có thông tin xác nhận."
+          },
+          {
+            "branchId": 2,
+            "name": "Cơ sở 2",
+            "address": "40-TT4C khu đô thị Văn Quán, Hà Đông, Hà Nội",
+            "hotline": null,
+            "status": "OPERATING",
+            "facilities": "Sàn thảm tập luyện Taekwondo: Phòng tập tại Cơ sở 2 – Văn Quán được trang bị sàn thảm chuyên dụng phục vụ tập luyện Taekwondo. [8ece0216-feaf-4fe2-a748-2bd8277a1d47:00000000-0000-4000-8000-000000000001:chunk:8ece0216-feaf-4fe2-a748-2bd8277a1d47, Sàn thảm tập luyện Taekwondo — Sàn thảm tập luyện Taekwondo] (Nguồn không nêu thời điểm hiệu lực; không thể khẳng định thông tin còn hiện hành.)"
+          }
+        ],
+        "evidence": [
+          {
+            "source": "graphrag",
+            "entity_type": "BRANCH",
+            "entity_id": "2",
+            "facts": {
+              "statement": "Sàn thảm tập luyện Taekwondo: Phòng tập tại Cơ sở 2 – Văn Quán được trang bị sàn thảm chuyên dụng phục vụ tập luyện Taekwondo.",
+              "currentness_note": "Nguồn không nêu thời điểm hiệu lực; không thể khẳng định thông tin còn hiện hành."
+            },
+            "citation_ids": [
+              "8ece0216-feaf-4fe2-a748-2bd8277a1d47:00000000-0000-4000-8000-000000000001:chunk:8ece0216-feaf-4fe2-a748-2bd8277a1d47",
+              "Sàn thảm tập luyện Taekwondo — Sàn thảm tập luyện Taekwondo"
+            ]
+          }
+        ],
+        "missing_fields": [
+          "branch:1:facilities"
+        ],
+        "warnings": [],
+        "markdown": "| Tiêu chí | Cơ sở 1 | Cơ sở 2 |\n|---|---|---|\n| Địa chỉ | Sân chơi tòa CT2A KĐT Văn Quán | 40-TT4C khu đô thị Văn Quán, Hà Đông, Hà Nội |\n| Trạng thái | OPERATING | OPERATING |\n| Cơ sở vật chất | Chưa có thông tin xác nhận. | Sàn thảm tập luyện Taekwondo: Phòng tập tại Cơ sở 2 – Văn Quán được trang bị sàn thảm chuyên dụng phục vụ tập luyện Taekwondo. [8ece0216-feaf-4fe2-a748-2bd8277a1d47:00000000-0000-4000-8000-000000000001:chunk:8ece0216-feaf-4fe2-a748-2bd8277a1d47, Sàn thảm tập luyện Taekwondo — Sàn thảm tập luyện Taekwondo] (Nguồn không nêu thời điểm hiệu lực; không thể khẳng định thông tin còn hiện hành.) |"
+      },
+      "adaptive:intent": "COMPARE_BRANCHES",
+      "adaptive:execution_path": "FAST_PATH",
+      "adaptive:referenced_branches": [],
+      "adaptive:runtime": {
+        "pid": 27684,
+        "python": "C:\\Users\\Dat Nguyen\\miniconda3\\python.exe",
+        "cwd": "D:\\TKD_Van_Quan\\ai-receptionist-be-py",
+        "module": "D:\\TKD_Van_Quan\\ai-receptionist-be-py\\app\\agent\\routing\\hybrid_root_agent.py",
+        "module_sha256": "4b0696fa5ead89b82446a511c17f88e3c7b36cd5f4ada6abe4c27c2ecf1c99c4",
+        "versions": {
+          "google-adk": "2.15.1",
+          "langfuse": "5.2.0",
+          "openinference-instrumentation-google-adk": "1.1.9"
+        },
+        "flags": {
+          "ADAPTIVE_EXECUTION_ENABLED": true,
+          "FAST_PATH_ENABLED": true,
+          "INTENT_AWARE_SKILL_LOADING_ENABLED": true,
+          "CONDITIONAL_A2UI_ENABLED": true,
+          "A2UI_TEMPLATE_MODE_ENABLED": true,
+          "A2UI_GENERATIVE_MODE_ENABLED": true
+        }
+      },
+      "a2ui:presentation_mode": "TEMPLATE_UI",
+      "routing:last_source": "CLEF",
+      "routing:last_targets": [
+        "CENTER_INFO_AGENT"
+      ],
+      "routing:last_mode": "SINGLE",
+      "routing:last_primary_target": "CENTER_INFO_AGENT",
+      "routing:last_execution_mode": "SEQUENTIAL",
+      "adaptive:last_branches": [
+        {
+          "branchId": 1,
+          "name": "Cơ sở 1"
+        },
+        {
+          "branchId": 2,
+          "name": "Cơ sở 2"
+        }
+      ],
+      "adaptive:telemetry": {
+        "llm_call_count": 0,
+        "tool_call_count": 2,
+        "skill_load_count": 0,
+        "skill_activation_count": 0,
+        "skill_search_count": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cached_tokens": 0,
+        "budget_exhausted": false,
+        "exhaustion_reason": null
+      },
+      "a2ui:surface_ids": [
+        "branch-cmp-a2fa0d04"
+      ],
+      "a2ui:template_id": "BranchComparison",
+      "a2ui:fallback_used": false
+    }
+  },
+  {
+    "request_id": "bench_bc187299ea95",
+    "a2ui_requested": true,
+    "latency_seconds": 1.798,
+    "status_code": 200,
+    "session_state_status": 200,
+    "message": "So sánh cơ sở 1 và 2",
+    "response": {
+      "messageId": "msg_f4a774b0877347efa43c1a468c1c53ca",
+      "conversationId": "bench_bc187299ea95",
+      "sessionId": "00000000-0000-4000-8000-000000000001:bench_bc187299ea95",
+      "requestId": "bench_bc187299ea95",
+      "role": "assistant",
+      "schemaVersion": "1.0",
+      "catalogId": "https://taeklink.vn/a2ui/catalogs/tbot-generative-ui/v2/catalog.json",
+      "catalogHash": "cc53ae15bcc91d47d18838f2d5589fcf8467dff1d3415f96cb5121429e21d262",
+      "content": [
+        {
+          "type": "a2ui",
+          "messages": [
+            {
+              "version": "1.0",
+              "createSurface": {
+                "surfaceId": "branch-cmp-c1104c83",
+                "catalogId": "https://taeklink.vn/a2ui/catalogs/tbot-generative-ui/v2/catalog.json",
+                "components": [
+                  {
+                    "id": "root",
+                    "component": "comparison_table",
+                    "columns": [
+                      {
+                        "key": "criterion",
+                        "label": "Tiêu chí"
+                      },
+                      {
+                        "key": "b_0",
+                        "label": "Cơ sở 1"
+                      },
+                      {
+                        "key": "b_1",
+                        "label": "Cơ sở 2"
+                      }
+                    ],
+                    "rows": [
+                      {
+                        "criterion": "Địa chỉ",
+                        "b_0": "Sân chơi tòa CT2A KĐT Văn Quán",
+                        "b_1": "40-TT4C khu đô thị Văn Quán, Hà Đông, Hà Nội"
+                      },
+                      {
+                        "criterion": "Trạng thái",
+                        "b_0": "OPERATING",
+                        "b_1": "OPERATING"
+                      },
+                      {
+                        "criterion": "Cơ sở vật chất",
+                        "b_0": "Chưa có thông tin xác nhận.",
+                        "b_1": "Sàn thảm tập luyện Taekwondo: Phòng tập tại Cơ sở 2 – Văn Quán được trang bị sàn thảm chuyên dụng phục vụ tập luyện Taekwondo. [8ece0216-feaf-4fe2-a748-2bd8277a1d47:00000000-0000-4000-8000-000000000001:chunk:8ece0216-feaf-4fe2-a748-2bd8277a1d47, Sàn thảm tập luyện Taekwondo — Sàn thảm tập luyện Taekwondo] (Nguồn không nêu thời điểm hiệu lực; không thể khẳng định thông tin còn hiện hành.)"
+                      }
+                    ]
+                  }
+                ],
+                "dataModel": {}
+              }
+            }
+          ]
+        }
+      ],
+      "fallbackUsed": false
+    },
+    "state": {
+      "a2ui:enabled": true,
+      "adaptive:result": {
+        "workflow_id": "COMPARE_BRANCHES",
+        "status": "PARTIAL",
+        "branches": [
+          {
+            "branchId": 1,
+            "name": "Cơ sở 1",
+            "address": "Sân chơi tòa CT2A KĐT Văn Quán",
+            "hotline": null,
+            "status": "OPERATING",
+            "facilities": "Chưa có thông tin xác nhận."
+          },
+          {
+            "branchId": 2,
+            "name": "Cơ sở 2",
+            "address": "40-TT4C khu đô thị Văn Quán, Hà Đông, Hà Nội",
+            "hotline": null,
+            "status": "OPERATING",
+            "facilities": "Sàn thảm tập luyện Taekwondo: Phòng tập tại Cơ sở 2 – Văn Quán được trang bị sàn thảm chuyên dụng phục vụ tập luyện Taekwondo. [8ece0216-feaf-4fe2-a748-2bd8277a1d47:00000000-0000-4000-8000-000000000001:chunk:8ece0216-feaf-4fe2-a748-2bd8277a1d47, Sàn thảm tập luyện Taekwondo — Sàn thảm tập luyện Taekwondo] (Nguồn không nêu thời điểm hiệu lực; không thể khẳng định thông tin còn hiện hành.)"
+          }
+        ],
+        "evidence": [
+          {
+            "source": "graphrag",
+            "entity_type": "BRANCH",
+            "entity_id": "2",
+            "facts": {
+              "statement": "Sàn thảm tập luyện Taekwondo: Phòng tập tại Cơ sở 2 – Văn Quán được trang bị sàn thảm chuyên dụng phục vụ tập luyện Taekwondo.",
+              "currentness_note": "Nguồn không nêu thời điểm hiệu lực; không thể khẳng định thông tin còn hiện hành."
+            },
+            "citation_ids": [
+              "8ece0216-feaf-4fe2-a748-2bd8277a1d47:00000000-0000-4000-8000-000000000001:chunk:8ece0216-feaf-4fe2-a748-2bd8277a1d47",
+              "Sàn thảm tập luyện Taekwondo — Sàn thảm tập luyện Taekwondo"
+            ]
+          }
+        ],
+        "missing_fields": [
+          "branch:1:facilities"
+        ],
+        "warnings": [],
+        "markdown": "| Tiêu chí | Cơ sở 1 | Cơ sở 2 |\n|---|---|---|\n| Địa chỉ | Sân chơi tòa CT2A KĐT Văn Quán | 40-TT4C khu đô thị Văn Quán, Hà Đông, Hà Nội |\n| Trạng thái | OPERATING | OPERATING |\n| Cơ sở vật chất | Chưa có thông tin xác nhận. | Sàn thảm tập luyện Taekwondo: Phòng tập tại Cơ sở 2 – Văn Quán được trang bị sàn thảm chuyên dụng phục vụ tập luyện Taekwondo. [8ece0216-feaf-4fe2-a748-2bd8277a1d47:00000000-0000-4000-8000-000000000001:chunk:8ece0216-feaf-4fe2-a748-2bd8277a1d47, Sàn thảm tập luyện Taekwondo — Sàn thảm tập luyện Taekwondo] (Nguồn không nêu thời điểm hiệu lực; không thể khẳng định thông tin còn hiện hành.) |"
+      },
+      "adaptive:intent": "COMPARE_BRANCHES",
+      "adaptive:execution_path": "FAST_PATH",
+      "adaptive:referenced_branches": [],
+      "adaptive:runtime": {
+        "pid": 27684,
+        "python": "C:\\Users\\Dat Nguyen\\miniconda3\\python.exe",
+        "cwd": "D:\\TKD_Van_Quan\\ai-receptionist-be-py",
+        "module": "D:\\TKD_Van_Quan\\ai-receptionist-be-py\\app\\agent\\routing\\hybrid_root_agent.py",
+        "module_sha256": "4b0696fa5ead89b82446a511c17f88e3c7b36cd5f4ada6abe4c27c2ecf1c99c4",
+        "versions": {
+          "google-adk": "2.15.1",
+          "langfuse": "5.2.0",
+          "openinference-instrumentation-google-adk": "1.1.9"
+        },
+        "flags": {
+          "ADAPTIVE_EXECUTION_ENABLED": true,
+          "FAST_PATH_ENABLED": true,
+          "INTENT_AWARE_SKILL_LOADING_ENABLED": true,
+          "CONDITIONAL_A2UI_ENABLED": true,
+          "A2UI_TEMPLATE_MODE_ENABLED": true,
+          "A2UI_GENERATIVE_MODE_ENABLED": true
+        }
+      },
+      "a2ui:presentation_mode": "TEMPLATE_UI",
+      "routing:last_source": "CLEF",
+      "routing:last_targets": [
+        "CENTER_INFO_AGENT"
+      ],
+      "routing:last_mode": "SINGLE",
+      "routing:last_primary_target": "CENTER_INFO_AGENT",
+      "routing:last_execution_mode": "SEQUENTIAL",
+      "adaptive:last_branches": [
+        {
+          "branchId": 1,
+          "name": "Cơ sở 1"
+        },
+        {
+          "branchId": 2,
+          "name": "Cơ sở 2"
+        }
+      ],
+      "adaptive:telemetry": {
+        "llm_call_count": 0,
+        "tool_call_count": 2,
+        "skill_load_count": 0,
+        "skill_activation_count": 0,
+        "skill_search_count": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cached_tokens": 0,
+        "budget_exhausted": false,
+        "exhaustion_reason": null
+      },
+      "a2ui:surface_ids": [
+        "branch-cmp-c1104c83"
+      ],
+      "a2ui:template_id": "BranchComparison",
+      "a2ui:fallback_used": false
+    }
+  },
+  {
+    "request_id": "bench_1b8028cea194",
+    "a2ui_requested": false,
+    "latency_seconds": 1.877,
+    "status_code": 200,
+    "session_state_status": 200,
+    "message": "So sánh cơ sở 1 và 2",
+    "response": {
+      "messageId": "msg_6c32c1301aa944d69c26c29496cdc7ba",
+      "conversationId": "bench_1b8028cea194",
+      "sessionId": "00000000-0000-4000-8000-000000000001:bench_1b8028cea194",
+      "requestId": "bench_1b8028cea194",
+      "role": "assistant",
+      "schemaVersion": "1.0",
+      "catalogId": null,
+      "catalogHash": null,
+      "content": [
+        {
+          "type": "markdown",
+          "text": "| Tiêu chí | Cơ sở 1 | Cơ sở 2 |\n|---|---|---|\n| Địa chỉ | Sân chơi tòa CT2A KĐT Văn Quán | 40-TT4C khu đô thị Văn Quán, Hà Đông, Hà Nội |\n| Trạng thái | OPERATING | OPERATING |\n| Cơ sở vật chất | Chưa có thông tin xác nhận. | Sàn thảm tập luyện Taekwondo: Phòng tập tại Cơ sở 2 – Văn Quán được trang bị sàn thảm chuyên dụng phục vụ tập luyện Taekwondo. [8ece0216-feaf-4fe2-a748-2bd8277a1d47:00000000-0000-4000-8000-000000000001:chunk:8ece0216-feaf-4fe2-a748-2bd8277a1d47, Sàn thảm tập luyện Taekwondo — Sàn thảm tập luyện Taekwondo] (Nguồn không nêu thời điểm hiệu lực; không thể khẳng định thông tin còn hiện hành.) |"
+        }
+      ],
+      "fallbackUsed": false
+    },
+    "state": {
+      "a2ui:enabled": false,
+      "adaptive:result": {
+        "workflow_id": "COMPARE_BRANCHES",
+        "status": "PARTIAL",
+        "branches": [
+          {
+            "branchId": 1,
+            "name": "Cơ sở 1",
+            "address": "Sân chơi tòa CT2A KĐT Văn Quán",
+            "hotline": null,
+            "status": "OPERATING",
+            "facilities": "Chưa có thông tin xác nhận."
+          },
+          {
+            "branchId": 2,
+            "name": "Cơ sở 2",
+            "address": "40-TT4C khu đô thị Văn Quán, Hà Đông, Hà Nội",
+            "hotline": null,
+            "status": "OPERATING",
+            "facilities": "Sàn thảm tập luyện Taekwondo: Phòng tập tại Cơ sở 2 – Văn Quán được trang bị sàn thảm chuyên dụng phục vụ tập luyện Taekwondo. [8ece0216-feaf-4fe2-a748-2bd8277a1d47:00000000-0000-4000-8000-000000000001:chunk:8ece0216-feaf-4fe2-a748-2bd8277a1d47, Sàn thảm tập luyện Taekwondo — Sàn thảm tập luyện Taekwondo] (Nguồn không nêu thời điểm hiệu lực; không thể khẳng định thông tin còn hiện hành.)"
+          }
+        ],
+        "evidence": [
+          {
+            "source": "graphrag",
+            "entity_type": "BRANCH",
+            "entity_id": "2",
+            "facts": {
+              "statement": "Sàn thảm tập luyện Taekwondo: Phòng tập tại Cơ sở 2 – Văn Quán được trang bị sàn thảm chuyên dụng phục vụ tập luyện Taekwondo.",
+              "currentness_note": "Nguồn không nêu thời điểm hiệu lực; không thể khẳng định thông tin còn hiện hành."
+            },
+            "citation_ids": [
+              "8ece0216-feaf-4fe2-a748-2bd8277a1d47:00000000-0000-4000-8000-000000000001:chunk:8ece0216-feaf-4fe2-a748-2bd8277a1d47",
+              "Sàn thảm tập luyện Taekwondo — Sàn thảm tập luyện Taekwondo"
+            ]
+          }
+        ],
+        "missing_fields": [
+          "branch:1:facilities"
+        ],
+        "warnings": [],
+        "markdown": "| Tiêu chí | Cơ sở 1 | Cơ sở 2 |\n|---|---|---|\n| Địa chỉ | Sân chơi tòa CT2A KĐT Văn Quán | 40-TT4C khu đô thị Văn Quán, Hà Đông, Hà Nội |\n| Trạng thái | OPERATING | OPERATING |\n| Cơ sở vật chất | Chưa có thông tin xác nhận. | Sàn thảm tập luyện Taekwondo: Phòng tập tại Cơ sở 2 – Văn Quán được trang bị sàn thảm chuyên dụng phục vụ tập luyện Taekwondo. [8ece0216-feaf-4fe2-a748-2bd8277a1d47:00000000-0000-4000-8000-000000000001:chunk:8ece0216-feaf-4fe2-a748-2bd8277a1d47, Sàn thảm tập luyện Taekwondo — Sàn thảm tập luyện Taekwondo] (Nguồn không nêu thời điểm hiệu lực; không thể khẳng định thông tin còn hiện hành.) |"
+      },
+      "adaptive:intent": "COMPARE_BRANCHES",
+      "adaptive:execution_path": "FAST_PATH",
+      "adaptive:referenced_branches": [],
+      "adaptive:runtime": {
+        "pid": 27684,
+        "python": "C:\\Users\\Dat Nguyen\\miniconda3\\python.exe",
+        "cwd": "D:\\TKD_Van_Quan\\ai-receptionist-be-py",
+        "module": "D:\\TKD_Van_Quan\\ai-receptionist-be-py\\app\\agent\\routing\\hybrid_root_agent.py",
+        "module_sha256": "4b0696fa5ead89b82446a511c17f88e3c7b36cd5f4ada6abe4c27c2ecf1c99c4",
+        "versions": {
+          "google-adk": "2.15.1",
+          "langfuse": "5.2.0",
+          "openinference-instrumentation-google-adk": "1.1.9"
+        },
+        "flags": {
+          "ADAPTIVE_EXECUTION_ENABLED": true,
+          "FAST_PATH_ENABLED": true,
+          "INTENT_AWARE_SKILL_LOADING_ENABLED": true,
+          "CONDITIONAL_A2UI_ENABLED": true,
+          "A2UI_TEMPLATE_MODE_ENABLED": true,
+          "A2UI_GENERATIVE_MODE_ENABLED": true
+        }
+      },
+      "a2ui:presentation_mode": "TEXT",
+      "routing:last_source": "CLEF",
+      "routing:last_targets": [
+        "CENTER_INFO_AGENT"
+      ],
+      "routing:last_mode": "SINGLE",
+      "routing:last_primary_target": "CENTER_INFO_AGENT",
+      "routing:last_execution_mode": "SEQUENTIAL",
+      "adaptive:last_branches": [
+        {
+          "branchId": 1,
+          "name": "Cơ sở 1"
+        },
+        {
+          "branchId": 2,
+          "name": "Cơ sở 2"
+        }
+      ],
+      "adaptive:telemetry": {
+        "llm_call_count": 0,
+        "tool_call_count": 2,
+        "skill_load_count": 0,
+        "skill_activation_count": 0,
+        "skill_search_count": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cached_tokens": 0,
+        "budget_exhausted": false,
+        "exhaustion_reason": null
+      },
+      "a2ui:surface_ids": [],
+      "a2ui:template_id": null,
+      "a2ui:fallback_used": false
+    }
+  }
+]

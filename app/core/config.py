@@ -99,6 +99,13 @@ class Settings(BaseSettings):
     # Clef
     CLOUDFLARE_AUTH_TOKEN: str = ""
     CLOUDFLARE_ACCOUNT_ID: str = ""
+    CLEF_ROUTING_MODE: str = "multi_label"
+    CLEF_MEANINGFUL_THRESHOLD: float = 0.5
+    CLEF_AGENT_THRESHOLD: float = 0.5
+    CLEF_CLARIFICATION_THRESHOLD: float = 0.5
+    CLEF_UNCERTAINTY_LOWER_BOUND: float = 0.4
+    AGENT_MAX_CONCURRENCY: int = 3
+    AGENT_MAX_LLM_CALLS: int = 10
 
     # MQTT
     MQTT_TCP_HOST: str
@@ -218,6 +225,18 @@ class Settings(BaseSettings):
         if "{deviceId}" not in self.MOBILE_COMMAND_TOPIC_TEMPLATE:
             raise ValueError("MOBILE_COMMAND_TOPIC_TEMPLATE must contain {deviceId}")
         return self.MOBILE_COMMAND_TOPIC_TEMPLATE.format(deviceId=device_id)
+
+    # Adaptive Hybrid Multi-Agent Architecture & Execution Budget
+    CONDITIONAL_A2UI_ENABLED: bool = True
+    A2UI_GENERATIVE_MODE_ENABLED: bool = True
+    TOKEN_BREAKDOWN_OBSERVABILITY_ENABLED: bool = True
+
+    AGENT_MAX_LLM_CALLS: int = 6
+    AGENT_MAX_TOOL_CALLS: int = 12
+    AGENT_MAX_SKILL_SEARCH_CALLS: int = 2
+    AGENT_MAX_IDENTICAL_TOOL_CALLS: int = 1
+    AGENT_MAX_CONCURRENCY: int = 3
+    TOOL_MAX_CONCURRENCY: int = 4
 
     def ensure_relay_credential(self) -> str:
         """Create a process-local credential used only by the embedded relay."""

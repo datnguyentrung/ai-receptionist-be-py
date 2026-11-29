@@ -158,6 +158,7 @@ async def test_internal_gateway_auth_and_cross_tenant_spoof_blocked(monkeypatch)
         x_user_id="admin-1",
         x_user_roles="ADMIN",
         x_user_permissions="KNOWLEDGE_PUBLISH",
+        x_user_access_token=None,
     )
     assert ctx.tenant_id == "tenant-a"
     assert ctx.has_permission("KNOWLEDGE_PUBLISH")

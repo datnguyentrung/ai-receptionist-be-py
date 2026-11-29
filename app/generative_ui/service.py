@@ -12,6 +12,12 @@ from app.generative_ui.catalog import catalog_manifest, load_catalog
 from app.generative_ui.compiler import compile_response
 from app.generative_ui.models import ClientCapabilities, RendererAction
 from app.generative_ui.surface_store import SurfaceRecord, SurfaceStore
+from app.generative_ui.presentation_policy import (
+    decide_presentation_mode,
+    PresentationMode,
+)
+from app.core.observability import set_span_output
+from app.utils.ingestion_logger import write_raw_trace
 
 
 class GenerativeUiService:
@@ -23,7 +29,8 @@ class GenerativeUiService:
         return bool(
             settings.A2UI_ENABLED
             and capabilities.supports_a2ui
-            and settings.A2UI_PROTOCOL_VERSION in capabilities.supported_protocol_versions
+            and settings.A2UI_PROTOCOL_VERSION
+            in capabilities.supported_protocol_versions
             and loaded.catalog_id in capabilities.supported_catalog_ids
         )
 
@@ -35,8 +42,25 @@ class GenerativeUiService:
         tenant_id: str,
         user_id: str,
         session_id: str,
+        text_requested: bool = False,
+        custom_ui_requested: bool = False,
     ) -> tuple[list[dict[str, Any]], bool]:
-        if not enabled:
+        with observe_span("presentation.policy", as_type="chain") as span:
+            decision = decide_presentation_mode(
+                a2ui_enabled=enabled,
+                generative_mode_enabled=settings.A2UI_GENERATIVE_MODE_ENABLED,
+                custom_ui_requested=custom_ui_requested,
+                text_requested=text_requested,
+            )
+            metadata = {
+                "presentation_mode": decision.mode.value,
+                "presentation_reason": decision.reason_code,
+                "a2ui_supported": enabled,
+                "a2ui_schema_injected": decision.mode == PresentationMode.GENERATIVE_UI,
+            }
+            set_span_output(span, metadata)
+            write_raw_trace("[PRESENTATION DECISION]", metadata)
+        if not enabled or text_requested:
             return [{"type": "markdown", "text": raw_response.strip()}], False
         with observe_span(
             "a2ui.compile_validate",
@@ -84,7 +108,11 @@ class GenerativeUiService:
             "context": action.context,
             "userMessage": action.user_message,
         }
-        return record, cached, "[A2UI_ACTION]\n" + json.dumps(structured, ensure_ascii=False)
+        return (
+            record,
+            cached,
+            "[A2UI_ACTION]\n" + json.dumps(structured, ensure_ascii=False),
+        )
 
     @property
     def manifest(self):

@@ -19,6 +19,7 @@ import re
 import threading
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Literal, TypeVar, cast
 
@@ -30,6 +31,18 @@ from app.core.config import settings
 logger = logging.getLogger(__name__)
 
 F = TypeVar("F", bound=Callable[..., Any])
+_request_log_context: ContextVar[dict[str, Any]] = ContextVar(
+    "request_log_context", default={}
+)
+
+
+def request_log_metadata() -> dict[str, Any]:
+    metadata = dict(_request_log_context.get())
+    context = otel_trace_api.get_current_span().get_span_context()
+    if context.is_valid:
+        metadata["trace_id"] = format(context.trace_id, "032x")
+    return metadata
+
 
 _REDACTED = "[REDACTED]"
 
@@ -269,9 +282,10 @@ def initialize_observability(*, force_reinit: bool = False) -> ObservabilityStat
                 mask_otel_spans=_mask_otel_spans,
             )
 
-            tracer_provider = getattr(
-                getattr(client, "_resources", None), "tracer_provider", None
-            ) or otel_trace_api.get_tracer_provider()
+            tracer_provider = (
+                getattr(getattr(client, "_resources", None), "tracer_provider", None)
+                or otel_trace_api.get_tracer_provider()
+            )
 
             instrumentor = GoogleADKInstrumentor()
             if not instrumentor.is_instrumented_by_opentelemetry:
@@ -315,7 +329,9 @@ def get_observability_state() -> ObservabilityState:
 
 def shutdown_observability(timeout_seconds: float | None = None) -> None:
     """Flush and shutdown Langfuse/OTel gracefully at process shutdown."""
-    del timeout_seconds  # LangfuseResourceManager.shutdown() handles flush + worker join
+    del (
+        timeout_seconds
+    )  # LangfuseResourceManager.shutdown() handles flush + worker join
     with _init_lock:
         client = _state.langfuse_client
         if client is None:
@@ -351,7 +367,9 @@ def _set_safe_attributes(span: Any, attributes: Mapping[str, Any] | None) -> Non
         elif isinstance(value, (list, tuple)) and all(
             isinstance(x, (str, bool, int, float)) for x in value
         ):
-            if len(value) >= 64 and all(isinstance(x, (int, float)) for x in value[:16]):
+            if len(value) >= 64 and all(
+                isinstance(x, (int, float)) for x in value[:16]
+            ):
                 span.set_attribute(key, f"[REDACTED_VECTOR(len={len(value)})]")
             else:
                 span.set_attribute(
@@ -363,7 +381,7 @@ def _set_safe_attributes(span: Any, attributes: Mapping[str, Any] | None) -> Non
 
 
 @contextmanager
-def trace_request_context(
+def _trace_request_context_impl(
     *,
     trace_name: str,
     request_id: str,
@@ -395,7 +413,11 @@ def trace_request_context(
         merged_metadata["agent_name"] = agent_name
     if metadata:
         merged_metadata.update(
-            {k: v for k, v in scrub_sensitive_data(dict(metadata)).items() if v is not None}
+            {
+                k: v
+                for k, v in scrub_sensitive_data(dict(metadata)).items()
+                if v is not None
+            }
         )
 
     # Langfuse propagate_attributes expects string metadata values
@@ -458,10 +480,29 @@ def trace_request_context(
 
 
 @contextmanager
+def trace_request_context(**kwargs: Any) -> Iterator[Any]:
+    """Propagate request correlation even when tracing/export is disabled."""
+    token = _request_log_context.set(
+        {
+            key: kwargs[key]
+            for key in ("request_id", "tenant_id", "user_id", "session_id")
+            if key in kwargs
+        }
+    )
+    try:
+        with _trace_request_context_impl(**kwargs) as span:
+            yield span
+    finally:
+        _request_log_context.reset(token)
+
+
+@contextmanager
 def observe_span(
     name: str,
     *,
-    as_type: Literal["span", "tool", "agent", "retriever", "generation", "chain"] = "span",
+    as_type: Literal[
+        "span", "tool", "agent", "retriever", "generation", "chain"
+    ] = "span",
     attributes: Mapping[str, Any] | None = None,
     input_data: Any = None,
 ) -> Iterator[Any]:
@@ -471,14 +512,22 @@ def observe_span(
         return
 
     client = _state.langfuse_client
-    if client is not None and as_type in {"span", "tool", "agent", "retriever", "chain"}:
+    if client is not None and as_type in {
+        "span",
+        "tool",
+        "agent",
+        "retriever",
+        "chain",
+    }:
         cm = None
         span = None
         try:
             cm = client.start_as_current_observation(
                 as_type=cast(Any, as_type),
                 name=name,
-                input=scrub_sensitive_data(input_data) if input_data is not None else None,
+                input=scrub_sensitive_data(input_data)
+                if input_data is not None
+                else None,
                 metadata=scrub_sensitive_data(dict(attributes)) if attributes else None,
             )
             span = cm.__enter__()
@@ -503,7 +552,9 @@ def observe_span(
                 try:
                     cm.__exit__(*exc_info)
                 except Exception as exit_exc:
-                    logger.debug("observe_span langfuse exit failed (non-fatal): %s", exit_exc)
+                    logger.debug(
+                        "observe_span langfuse exit failed (non-fatal): %s", exit_exc
+                    )
             return
 
     tracer = _get_tracer()
@@ -545,7 +596,9 @@ def set_span_output(span: Any, output_data: Any = None, **attributes: Any) -> No
 def traced_operation(
     name: str | None = None,
     *,
-    as_type: Literal["span", "tool", "agent", "retriever", "generation", "chain"] = "span",
+    as_type: Literal[
+        "span", "tool", "agent", "retriever", "generation", "chain"
+    ] = "span",
 ) -> Callable[[F], F]:
     """Decorator for sync/async functions outside ADK automatic instrumentation."""
 
@@ -553,6 +606,7 @@ def traced_operation(
         span_name = name or f"{func.__module__}.{func.__qualname__}"
 
         if inspect.iscoroutinefunction(func):
+
             @functools.wraps(func)
             async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
                 with observe_span(span_name, as_type=as_type) as span:

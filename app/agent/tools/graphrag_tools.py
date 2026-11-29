@@ -11,6 +11,7 @@ from google.adk.tools import ToolContext
 from neo4j import RoutingControl
 
 from app.core.config import settings
+from app.core.observability import observe_span
 from app.core.ingestion_runtime import get_service_container
 from app.core.tenant_context import get_current_tenant_context, require_tenant_id
 from app.services.graphrag.cypher_guard import (
@@ -154,7 +155,8 @@ async def retrieve_taekwondo_knowledge(
     Reciprocal Rank Fusion (RRF) and context length budgeting.
     """
     resolved_tenant = require_tenant_id()
-    container = await get_service_container()
+    with observe_span("graphrag.service_initialization", as_type="chain"):
+        container = await get_service_container()
     retriever = GraphRAGRetriever(
         container.rag_graph_store,
         container.embedding_provider,
@@ -179,7 +181,8 @@ async def retrieve_graph_qa_evidence(
     This is Python-only glue, not an ADK function tool. The Graph QA agent never
     exposes the underlying vector, Cypher, schema, or hybrid paths to an LLM.
     """
-    container = await get_service_container()
+    with observe_span("graphrag.service_initialization", as_type="chain"):
+        container = await get_service_container()
     retriever = GraphRAGRetriever(
         container.rag_graph_store,
         container.embedding_provider,
