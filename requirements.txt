@@ -19,7 +19,7 @@ python-multipart==0.0.34
 # ==========================================
 # Database & Migration
 # ==========================================
-SQLAlchemy==2.1.9
+SQLAlchemy[asyncio]==2.1.9
 alembic==1.20.1
 asyncpg==0.32.0
 
