@@ -1,11 +1,9 @@
 """Các công cụ tra cứu và tính toán học phí cho Tuition Agent."""
 
+import asyncio
 from typing import Any
 
-from app.agent.tools.graphrag_tools import (
-    retrieve_scope_knowledge,
-    retrieve_scope_knowledge_sync,
-)
+from app.agent.tools.graphrag_tools import retrieve_scope_knowledge
 from app.agent.tools.java_catalog_tools import (
     JavaCatalogError,
     filter_by_query,
@@ -27,29 +25,41 @@ async def search_tuition_policy(query: str) -> dict[str, Any]:
     return await retrieve_scope_knowledge(query, TOOL_SCOPE_MAP["search_tuition_policy"])
 
 
-def search_tuition_packages(query: str) -> dict[str, Any]:
+async def search_tuition_packages(query: str) -> dict[str, Any]:
     """Tra cứu danh sách các gói học phí theo tháng, quý, năm hoặc theo lớp.
 
     Args:
         query: Từ khóa hoặc tên gói học phí cần tra cứu.
     """
     try:
-        plans = filter_by_query(list_resource("/training-plans"), query)
-        details = [get_resource(f"/training-plans/{plan['trainingPlanId']}") for plan in plans[:10] if plan.get("trainingPlanId")]
+        plans = filter_by_query(await list_resource("/training-plans"), query)
+        details = await asyncio.gather(
+            *(
+                get_resource(f"/training-plans/{plan['trainingPlanId']}")
+                for plan in plans[:10]
+                if plan.get("trainingPlanId")
+            )
+        )
         return tool_result(query, {"trainingPlans": details or plans})
     except JavaCatalogError as exc:
         return tool_error(query, exc)
 
 
-def search_additional_fees(query: str) -> dict[str, Any]:
+async def search_additional_fees(query: str) -> dict[str, Any]:
     """Tra cứu chi phí võ phục, đai, bảo hộ và các dụng cụ tập luyện phát sinh.
 
     Args:
         query: Từ khóa về võ phục, dụng cụ tập luyện hoặc lệ phí bổ sung.
     """
     try:
-        addons = filter_by_query(list_resource("/training-plan-addons"), query)
-        details = [get_resource(f"/training-plan-addons/{addon['trainingPlanAddonId']}") for addon in addons[:10] if addon.get("trainingPlanAddonId")]
+        addons = filter_by_query(await list_resource("/training-plan-addons"), query)
+        details = await asyncio.gather(
+            *(
+                get_resource(f"/training-plan-addons/{addon['trainingPlanAddonId']}")
+                for addon in addons[:10]
+                if addon.get("trainingPlanAddonId")
+            )
+        )
         return tool_result(query, {"trainingPlanAddons": details or addons})
     except JavaCatalogError as exc:
         return tool_error(query, exc)
@@ -64,7 +74,7 @@ async def search_discount_policy(query: str) -> dict[str, Any]:
     return await retrieve_scope_knowledge(query, TOOL_SCOPE_MAP["search_discount_policy"])
 
 
-def calculate_tuition(
+async def calculate_tuition(
     package_name: str,
     months: int = 1,
     discount_code: str = "",
@@ -79,13 +89,22 @@ def calculate_tuition(
         student_count: Số lượng học viên đăng ký cùng lúc.
     """
     try:
-        plans = filter_by_query(list_resource("/training-plans"), package_name)
-        plan_details = [
-            get_resource(f"/training-plans/{plan['trainingPlanId']}")
-            for plan in plans[:10]
-            if plan.get("trainingPlanId")
-        ]
-        addons = list_resource("/training-plan-addons")
+        raw_plans, addons, graph_context = await asyncio.gather(
+            list_resource("/training-plans"),
+            list_resource("/training-plan-addons"),
+            retrieve_scope_knowledge(
+                f"ưu đãi giảm giá học phí {package_name} {months} tháng {student_count} học viên {discount_code}".strip(),
+                TOOL_SCOPE_MAP["calculate_tuition"],
+            ),
+        )
+        plans = filter_by_query(raw_plans, package_name)
+        plan_details = await asyncio.gather(
+            *(
+                get_resource(f"/training-plans/{plan['trainingPlanId']}")
+                for plan in plans[:10]
+                if plan.get("trainingPlanId")
+            )
+        )
         resolved_plans = plan_details or plans
         calculation = None
         if resolved_plans:
@@ -101,10 +120,6 @@ def calculate_tuition(
                     plan_id=str(first_plan.get("trainingPlanId") or "") or None,
                 ).model_dump(mode="json")
 
-        graph_context = retrieve_scope_knowledge_sync(
-            f"ưu đãi giảm giá học phí {package_name} {months} tháng {student_count} học viên {discount_code}".strip(),
-            TOOL_SCOPE_MAP["calculate_tuition"],
-        )
         return tool_result(
             package_name,
             {

@@ -30,20 +30,14 @@ def java_catalog_client() -> JavaCatalogClient:
     )
 
 
-def list_resource(path: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-    client = java_catalog_client()
-    try:
-        return client.get_page(f"/api/v1{path}", params)
-    finally:
-        client.close()
+async def list_resource(path: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    async with java_catalog_client() as client:
+        return await client.get_page(f"/api/v1{path}", params)
 
 
-def get_resource(path: str) -> Any:
-    client = java_catalog_client()
-    try:
-        return client.get(f"/api/v1{path}")
-    finally:
-        client.close()
+async def get_resource(path: str) -> Any:
+    async with java_catalog_client() as client:
+        return await client.get(f"/api/v1{path}")
 
 
 def calendar_window() -> dict[str, str]:
@@ -77,11 +71,48 @@ class CatalogToolResponse(BaseModel):
     status_code: int | None = None
 
 
+_NOISY_METADATA_KEYS = frozenset(
+    {
+        "createdAt",
+        "updatedAt",
+        "createdBy",
+        "updatedBy",
+        "tenantId",
+        "deleted",
+        "isDeleted",
+        "version",
+        "etag",
+        "sort",
+        "pageable",
+    }
+)
+
+
+def compact_payload(value: Any) -> Any:
+    """Recursively strip noisy audit/null fields to keep tool JSON compact for the LLM."""
+    if isinstance(value, dict):
+        compacted: dict[str, Any] = {}
+        for key, item in value.items():
+            if key in _NOISY_METADATA_KEYS:
+                continue
+            cleaned = compact_payload(item)
+            if cleaned is None or cleaned == {} or cleaned == []:
+                continue
+            compacted[key] = cleaned
+        return compacted
+    if isinstance(value, list):
+        return [compact_payload(item) for item in value if item is not None]
+    return value
+
+
 def tool_result(query: str, resources: dict[str, Any], message: str | None = None) -> dict[str, Any]:
     """Return a compact, LLM-friendly success/failure contract for every Java tool."""
+    compacted_resources = {
+        key: compact_payload(val) for key, val in resources.items()
+    }
     return CatalogToolResponse(
         query=query,
-        resources=resources,
+        resources=compacted_resources,
         message=message or None,
     ).model_dump(exclude_none=True)
 

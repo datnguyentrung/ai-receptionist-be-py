@@ -1,5 +1,6 @@
 """Các công cụ tra cứu thông tin trung tâm cho Center Info Agent và Chatchit Agent."""
 
+import asyncio
 from typing import Any
 import re
 
@@ -10,10 +11,7 @@ from app.agent.orchestration.intent_entity_resolver import (
 from app.core.observability import observe_span
 from app.core.tenant_context import require_tenant_context
 
-from app.agent.tools.graphrag_tools import (
-    retrieve_scope_knowledge,
-    retrieve_scope_knowledge_sync,
-)
+from app.agent.tools.graphrag_tools import retrieve_scope_knowledge
 from app.agent.tools.java_catalog_tools import (
     JavaCatalogError,
     filter_by_query,
@@ -36,7 +34,7 @@ async def search_center_knowledge(query: str) -> dict[str, Any]:
     )
 
 
-def get_branches(
+async def get_branches(
     query: str = "", branch_ids: list[Any] | None = None
 ) -> dict[str, Any]:
     """Resolve references against the authenticated tenant directory, never numeric IDs.
@@ -46,7 +44,7 @@ def get_branches(
     """
     tenant = require_tenant_context()
     with observe_span("branch.lookup", as_type="chain"):
-        directory = list_resource("/branches")
+        directory = await list_resource("/branches")
         if any(
             b.get("tenantId") is not None and str(b["tenantId"]) != tenant.tenant_id
             for b in directory
@@ -110,12 +108,12 @@ def get_branches(
         unique = {
             str(b["branchId"]): b for b in selected if b.get("branchId") is not None
         }
-        details = [
-            dict(b)
-            if all(key in b for key in ("branchId", "name", "address", "status"))
-            else get_resource(f"/branches/{b['branchId']}")
-            for b in unique.values()
-        ]
+        async def _resolve_branch(branch: dict[str, Any]) -> Any:
+            if all(key in branch for key in ("branchId", "name", "address", "status")):
+                return dict(branch)
+            return await get_resource(f"/branches/{branch['branchId']}")
+
+        details = await asyncio.gather(*(_resolve_branch(b) for b in unique.values()))
         for expected, detail in zip(unique.values(), details):
             if not isinstance(detail, dict) or str(detail.get("branchId")) != str(
                 expected["branchId"]
@@ -129,14 +127,14 @@ def get_branches(
         return {"branches": details, "missing_entities": missing}
 
 
-def search_center_locations(query: str) -> dict[str, Any]:
+async def search_center_locations(query: str) -> dict[str, Any]:
     """Tra cứu địa chỉ các cơ sở, phòng tập và hướng dẫn đường đi.
 
     Args:
         query: Từ khóa về địa điểm, khu vực hoặc tên cơ sở của trung tâm.
     """
     try:
-        return tool_result(query, get_branches(query))
+        return tool_result(query, await get_branches(query))
     except JavaCatalogError as exc:
         return tool_error(query, exc)
 
@@ -150,16 +148,21 @@ async def search_opening_hours(query: str) -> dict[str, Any]:
     return await retrieve_scope_knowledge(query, TOOL_SCOPE_MAP["search_opening_hours"])
 
 
-def search_coach_information(query: str) -> dict[str, Any]:
+async def search_coach_information(query: str) -> dict[str, Any]:
     """Tra cứu thông tin đội ngũ huấn luyện viên, đẳng cấp và kinh nghiệm giảng dạy.
 
     Args:
         query: Tên huấn luyện viên hoặc câu hỏi về đội ngũ giảng dạy.
     """
     try:
-        people = filter_by_query(list_resource("/persons"), query)
-        positions = filter_by_query(list_resource("/positions"), query)
-        assignments = filter_by_query(list_resource("/course-staff-assignments"), query)
+        raw_people, raw_positions, raw_assignments = await asyncio.gather(
+            list_resource("/persons"),
+            list_resource("/positions"),
+            list_resource("/course-staff-assignments"),
+        )
+        people = filter_by_query(raw_people, query)
+        positions = filter_by_query(raw_positions, query)
+        assignments = filter_by_query(raw_assignments, query)
         return tool_result(
             query,
             {
@@ -183,23 +186,45 @@ async def search_center_facilities(query: str) -> dict[str, Any]:
     )
 
 
-def search_contact_information(query: str) -> dict[str, Any]:
+async def search_contact_information(query: str) -> dict[str, Any]:
     """Tra cứu địa chỉ và hotline chính thức theo cơ sở từ Java kết hợp kênh liên hệ từ GraphRAG.
 
     Args:
         query: Câu hỏi về số điện thoại, email, kênh liên hệ hoặc gặp tư vấn viên.
     """
-    graph_context = retrieve_scope_knowledge_sync(
+    graph_task = retrieve_scope_knowledge(
         query or "kênh liên hệ email Zalo Facebook website",
         TOOL_SCOPE_MAP["search_contact_information"],
     )
+    java_task = list_resource("/branches")
+    graph_context, java_result = await asyncio.gather(
+        graph_task, java_task, return_exceptions=True
+    )
+    if isinstance(graph_context, BaseException):
+        raise graph_context
+    if isinstance(java_result, JavaCatalogError):
+        if graph_context.get("passages") or graph_context.get("facts"):
+            return tool_result(
+                query,
+                {
+                    "branches": [],
+                    "graphKnowledge": graph_context,
+                },
+                "Trả về kênh liên hệ từ GraphRAG (Java Catalog tạm thời không khả dụng).",
+            )
+        return tool_error(query, java_result)
+    if isinstance(java_result, BaseException):
+        raise java_result
+
     try:
-        branches = filter_by_query(list_resource("/branches"), query)
-        details = [
-            get_resource(f"/branches/{branch['branchId']}")
-            for branch in branches[:10]
-            if branch.get("branchId")
-        ]
+        branches = filter_by_query(java_result, query)
+        details = await asyncio.gather(
+            *(
+                get_resource(f"/branches/{branch['branchId']}")
+                for branch in branches[:10]
+                if branch.get("branchId")
+            )
+        )
         return tool_result(
             query,
             {

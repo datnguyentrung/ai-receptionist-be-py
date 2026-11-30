@@ -1,11 +1,9 @@
 """Các công cụ tra cứu và tư vấn tuyển sinh cho Admission Agent."""
 
+import asyncio
 from typing import Any
 
-from app.agent.tools.graphrag_tools import (
-    retrieve_scope_knowledge,
-    retrieve_scope_knowledge_sync,
-)
+from app.agent.tools.graphrag_tools import retrieve_scope_knowledge
 from app.agent.tools.java_catalog_tools import (
     JavaCatalogError,
     filter_by_query,
@@ -17,27 +15,23 @@ from app.agent.tools.java_catalog_tools import (
 from app.services.ontology.seeds.layer2_core import TOOL_SCOPE_MAP
 
 
-def search_admission_knowledge(query: str) -> dict[str, Any]:
+async def search_admission_knowledge(query: str) -> dict[str, Any]:
     """Tra cứu điều kiện nhập học, độ tuổi tiếp nhận và quy định tuyển sinh từ GraphRAG kết hợp yêu cầu gói tập từ Java.
 
     Args:
         query: Câu hỏi hoặc từ khóa về điều kiện nhập học, độ tuổi, hồ sơ tuyển sinh.
     """
-    graph_context = retrieve_scope_knowledge_sync(
+    graph_task = retrieve_scope_knowledge(
         query or "điều kiện nhập học độ tuổi tiếp nhận trẻ em hồ sơ tuyển sinh",
         "admission_onboarding",
     )
-    try:
-        requirements = filter_by_query(list_resource("/training-plan-requirements"), query)
-        return tool_result(
-            query,
-            {
-                "trainingPlanRequirements": requirements,
-                "graphKnowledge": graph_context,
-            },
-            "Kết hợp điều kiện nhập học/độ tuổi tiếp nhận từ GraphRAG và yêu cầu số buổi gói đào tạo từ Java API.",
-        )
-    except JavaCatalogError as exc:
+    java_task = list_resource("/training-plan-requirements")
+    graph_context, java_result = await asyncio.gather(
+        graph_task, java_task, return_exceptions=True
+    )
+    if isinstance(graph_context, BaseException):
+        raise graph_context
+    if isinstance(java_result, JavaCatalogError):
         if graph_context.get("passages") or graph_context.get("facts"):
             return tool_result(
                 query,
@@ -47,24 +41,42 @@ def search_admission_knowledge(query: str) -> dict[str, Any]:
                 },
                 "Trả về điều kiện nhập học và độ tuổi tiếp nhận từ GraphRAG (Java Catalog tạm thời không khả dụng).",
             )
-        return tool_error(query, exc)
+        return tool_error(query, java_result)
+    if isinstance(java_result, BaseException):
+        raise java_result
+
+    requirements = filter_by_query(java_result, query)
+    return tool_result(
+        query,
+        {
+            "trainingPlanRequirements": requirements,
+            "graphKnowledge": graph_context,
+        },
+        "Kết hợp điều kiện nhập học/độ tuổi tiếp nhận từ GraphRAG và yêu cầu số buổi gói đào tạo từ Java API.",
+    )
 
 
-def search_class_knowledge(query: str) -> dict[str, Any]:
+async def search_class_knowledge(query: str) -> dict[str, Any]:
     """Tra cứu thông tin tổng quan các lớp học hiện có tại trung tâm.
 
     Args:
         query: Từ khóa hoặc mô tả về lớp học cần tra cứu.
     """
     try:
-        courses = filter_by_query(list_resource("/courses"), query)
-        details = [get_resource(f"/courses/{course['courseId']}") for course in courses[:10] if course.get("courseId")]
+        courses = filter_by_query(await list_resource("/courses"), query)
+        details = await asyncio.gather(
+            *(
+                get_resource(f"/courses/{course['courseId']}")
+                for course in courses[:10]
+                if course.get("courseId")
+            )
+        )
         return tool_result(query, {"courses": details or courses})
     except JavaCatalogError as exc:
         return tool_error(query, exc)
 
 
-def recommend_class(
+async def recommend_class(
     age: int,
     goal: str = "",
     schedule_preference: str = "",
@@ -77,24 +89,17 @@ def recommend_class(
         schedule_preference: Khung giờ hoặc ngày trong tuần mong muốn (tùy chọn).
     """
     query = " ".join(value for value in (goal, schedule_preference) if value).strip()
-    graph_context = retrieve_scope_knowledge_sync(
+    graph_task = retrieve_scope_knowledge(
         f"gợi ý lớp học độ tuổi {age} mục tiêu {goal} lịch {schedule_preference}".strip(),
         TOOL_SCOPE_MAP["recommend_class"],
     )
-    try:
-        catalog = filter_by_query(
-            get_resource("/training-plans/registration-catalog"), query
-        )
-        return tool_result(
-            query,
-            {
-                "studentAge": age,
-                "registrationCatalog": catalog,
-                "graphKnowledge": graph_context,
-            },
-            "Kết hợp dữ liệu gói/lịch từ Java API và hồ sơ độ tuổi/mục tiêu từ GraphRAG.",
-        )
-    except JavaCatalogError as exc:
+    java_task = get_resource("/training-plans/registration-catalog")
+    graph_context, java_result = await asyncio.gather(
+        graph_task, java_task, return_exceptions=True
+    )
+    if isinstance(graph_context, BaseException):
+        raise graph_context
+    if isinstance(java_result, JavaCatalogError):
         if graph_context.get("passages") or graph_context.get("facts"):
             return tool_result(
                 query,
@@ -105,7 +110,20 @@ def recommend_class(
                 },
                 "Trả về hồ sơ độ tuổi/mục tiêu từ GraphRAG (Java Catalog tạm thời không khả dụng).",
             )
-        return tool_error(query, exc)
+        return tool_error(query, java_result)
+    if isinstance(java_result, BaseException):
+        raise java_result
+
+    catalog = filter_by_query(java_result, query)
+    return tool_result(
+        query,
+        {
+            "studentAge": age,
+            "registrationCatalog": catalog,
+            "graphKnowledge": graph_context,
+        },
+        "Kết hợp dữ liệu gói/lịch từ Java API và hồ sơ độ tuổi/mục tiêu từ GraphRAG.",
+    )
 
 
 async def search_trial_policy(query: str) -> dict[str, Any]:
@@ -117,29 +135,23 @@ async def search_trial_policy(query: str) -> dict[str, Any]:
     return await retrieve_scope_knowledge(query, TOOL_SCOPE_MAP["search_trial_policy"])
 
 
-def search_registration_process(query: str) -> dict[str, Any]:
+async def search_registration_process(query: str) -> dict[str, Any]:
     """Tra cứu các lựa chọn gói và lịch trong bước đăng ký từ Java kết hợp quy trình từ GraphRAG.
 
     Args:
         query: Câu hỏi hoặc từ khóa về cách thức đăng ký học tại trung tâm.
     """
-    graph_context = retrieve_scope_knowledge_sync(
+    graph_task = retrieve_scope_knowledge(
         query or "quy trình đăng ký nhập học",
         TOOL_SCOPE_MAP["search_registration_process"],
     )
-    try:
-        catalog = filter_by_query(
-            get_resource("/training-plans/registration-catalog"), query
-        )
-        return tool_result(
-            query,
-            {
-                "registrationCatalog": catalog,
-                "graphKnowledge": graph_context,
-            },
-            "Kết hợp danh mục gói/lịch từ Java API và quy trình/hồ sơ đăng ký từ GraphRAG.",
-        )
-    except JavaCatalogError as exc:
+    java_task = get_resource("/training-plans/registration-catalog")
+    graph_context, java_result = await asyncio.gather(
+        graph_task, java_task, return_exceptions=True
+    )
+    if isinstance(graph_context, BaseException):
+        raise graph_context
+    if isinstance(java_result, JavaCatalogError):
         if graph_context.get("passages") or graph_context.get("facts"):
             return tool_result(
                 query,
@@ -149,7 +161,19 @@ def search_registration_process(query: str) -> dict[str, Any]:
                 },
                 "Trả về quy trình/hồ sơ đăng ký từ GraphRAG (Java Catalog tạm thời không khả dụng).",
             )
-        return tool_error(query, exc)
+        return tool_error(query, java_result)
+    if isinstance(java_result, BaseException):
+        raise java_result
+
+    catalog = filter_by_query(java_result, query)
+    return tool_result(
+        query,
+        {
+            "registrationCatalog": catalog,
+            "graphKnowledge": graph_context,
+        },
+        "Kết hợp danh mục gói/lịch từ Java API và quy trình/hồ sơ đăng ký từ GraphRAG.",
+    )
 
 
 __all__ = [

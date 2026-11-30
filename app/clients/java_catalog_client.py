@@ -1,7 +1,8 @@
-"""Synchronous read-only adapter for the Java catalogue APIs used by ADK tools."""
+"""Asynchronous read-only adapter for the Java catalogue APIs used by ADK tools."""
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterable
 from typing import Any
 
@@ -29,7 +30,7 @@ class JavaCatalogClient:
         bearer_token: str = "",
         tenant_id: str | None = None,
         internal_service_token: str = "",
-        client: httpx.Client | None = None,
+        client: httpx.AsyncClient | None = None,
     ) -> None:
         headers = {"Accept": "application/json"}
         if bearer_token.strip():
@@ -39,11 +40,11 @@ class JavaCatalogClient:
         if tenant_id and tenant_id.strip():
             headers["X-Tenant-Id"] = tenant_id.strip()
         self._owns_client = client is None
-        self._client = client or httpx.Client(
+        self._client = client or httpx.AsyncClient(
             base_url=base_url.rstrip("/"), timeout=timeout_seconds, headers=headers
         )
 
-    def get(self, path: str, params: dict[str, Any] | None = None) -> Any:
+    async def get(self, path: str, params: dict[str, Any] | None = None) -> Any:
         with observe_span(
             "java_backend.catalog.get",
             as_type="span",
@@ -51,7 +52,7 @@ class JavaCatalogClient:
             input_data={"path": path, "params": params},
         ) as span:
             try:
-                response = self._client.get(path, params=params)
+                response = await self._client.get(path, params=params)
                 if (
                     response.status_code == 401
                     and "Authorization" in self._client.headers
@@ -62,7 +63,7 @@ class JavaCatalogClient:
                         for k, v in self._client.headers.items()
                         if k.lower() != "authorization"
                     }
-                    response = self._client.get(path, params=params, headers=fallback_headers)
+                    response = await self._client.get(path, params=params, headers=fallback_headers)
                 response.raise_for_status()
                 set_span_output(span, {"status_code": response.status_code})
                 return response.json()
@@ -71,27 +72,40 @@ class JavaCatalogClient:
             except (httpx.HTTPError, ValueError) as exc:
                 raise JavaCatalogError(path) from exc
 
-    def get_page(self, path: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-        payload = self.get(path, {"page": 0, "size": 100, **(params or {})})
+    async def get_page(self, path: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+        payload = await self.get(path, {"page": 0, "size": 100, **(params or {})})
         if isinstance(payload, dict) and isinstance(payload.get("content"), list):
             items = [item for item in payload["content"] if isinstance(item, dict)]
             page = int((params or {}).get("page", 0))
             total_pages = int(payload.get("totalPages", page + 1))
-            while page + 1 < total_pages:
-                page += 1
-                next_page = self.get(path, {"size": 100, **(params or {}), "page": page})
-                if not isinstance(next_page, dict) or not isinstance(next_page.get("content"), list):
-                    raise JavaCatalogError(path, 502)
-                items.extend(item for item in next_page["content"] if isinstance(item, dict))
+            if page + 1 < total_pages:
+                remaining_pages = await asyncio.gather(
+                    *(
+                        self.get(path, {"size": 100, **(params or {}), "page": next_page_idx})
+                        for next_page_idx in range(page + 1, total_pages)
+                    )
+                )
+                for next_page in remaining_pages:
+                    if not isinstance(next_page, dict) or not isinstance(next_page.get("content"), list):
+                        raise JavaCatalogError(path, 502)
+                    items.extend(item for item in next_page["content"] if isinstance(item, dict))
             return items
         return payload if isinstance(payload, list) else []
 
-    def get_many(self, paths: Iterable[str]) -> dict[str, Any]:
-        return {path: self.get(path) for path in paths}
+    async def get_many(self, paths: Iterable[str]) -> dict[str, Any]:
+        path_list = list(paths)
+        results = await asyncio.gather(*(self.get(path) for path in path_list))
+        return dict(zip(path_list, results))
 
-    def close(self) -> None:
+    async def aclose(self) -> None:
         if self._owns_client:
-            self._client.close()
+            await self._client.aclose()
+
+    async def __aenter__(self) -> JavaCatalogClient:
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        await self.aclose()
 
 
 __all__ = ["JavaCatalogClient", "JavaCatalogError"]

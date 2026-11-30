@@ -1,11 +1,9 @@
 """Các công cụ tra cứu lớp học và chương trình đào tạo cho Training Agent."""
 
+import asyncio
 from typing import Any
 
-from app.agent.tools.graphrag_tools import (
-    retrieve_scope_knowledge,
-    retrieve_scope_knowledge_sync,
-)
+from app.agent.tools.graphrag_tools import retrieve_scope_knowledge
 from app.agent.tools.java_catalog_tools import (
     JavaCatalogError,
     calendar_window,
@@ -18,31 +16,54 @@ from app.agent.tools.java_catalog_tools import (
 from app.services.ontology.seeds.layer2_core import TOOL_SCOPE_MAP
 
 
-def search_class_schedule(query: str) -> dict[str, Any]:
+async def search_class_schedule(query: str) -> dict[str, Any]:
     """Tra cứu lịch tập luyện, ca học và thời lượng từng buổi của các lớp.
 
     Args:
         query: Từ khóa về lịch học, ngày tập, khung giờ hoặc tên lớp.
     """
     try:
-        schedules = filter_by_query(list_resource("/class-schedules"), query)
-        course_schedules = filter_by_query(list_resource("/course-schedules"), query)
-        sessions = filter_by_query(list_resource("/class-sessions/calendar", calendar_window()), query)
+        raw_schedules, raw_course_schedules, raw_sessions = await asyncio.gather(
+            list_resource("/class-schedules"),
+            list_resource("/course-schedules"),
+            list_resource("/class-sessions/calendar", calendar_window()),
+        )
+        schedules = filter_by_query(raw_schedules, query)
+        course_schedules = filter_by_query(raw_course_schedules, query)
+        sessions = filter_by_query(raw_sessions, query)
         return tool_result(query, {"classSchedules": schedules, "courseSchedules": course_schedules, "calendarSessions": sessions})
     except JavaCatalogError as exc:
         return tool_error(query, exc)
 
 
-def search_class_details(query: str) -> dict[str, Any]:
+async def search_class_details(query: str) -> dict[str, Any]:
     """Tra cứu thông tin chi tiết về lớp học (sĩ số, trình độ, yêu cầu đầu vào).
 
     Args:
         query: Tên lớp hoặc câu hỏi chi tiết về lớp học.
     """
     try:
-        courses = filter_by_query(list_resource("/courses"), query)
-        details = [get_resource(f"/courses/{course['courseId']}") for course in courses[:10] if course.get("courseId")]
-        return tool_result(query, {"courses": details or courses, "courseSchedules": filter_by_query(list_resource("/course-schedules"), query), "staffAssignments": filter_by_query(list_resource("/course-staff-assignments"), query)})
+        raw_courses, raw_course_schedules, raw_staff = await asyncio.gather(
+            list_resource("/courses"),
+            list_resource("/course-schedules"),
+            list_resource("/course-staff-assignments"),
+        )
+        courses = filter_by_query(raw_courses, query)
+        details = await asyncio.gather(
+            *(
+                get_resource(f"/courses/{course['courseId']}")
+                for course in courses[:10]
+                if course.get("courseId")
+            )
+        )
+        return tool_result(
+            query,
+            {
+                "courses": details or courses,
+                "courseSchedules": filter_by_query(raw_course_schedules, query),
+                "staffAssignments": filter_by_query(raw_staff, query),
+            },
+        )
     except JavaCatalogError as exc:
         return tool_error(query, exc)
 
@@ -56,29 +77,23 @@ async def search_training_knowledge(query: str) -> dict[str, Any]:
     return await retrieve_scope_knowledge(query, TOOL_SCOPE_MAP["search_training_knowledge"])
 
 
-def search_training_curriculum(query: str) -> dict[str, Any]:
+async def search_training_curriculum(query: str) -> dict[str, Any]:
     """Tra cứu cấu trúc chương trình và lịch học theo gói từ Java kết hợp giáo trình chi tiết từ GraphRAG.
 
     Args:
         query: Từ khóa về lộ trình giảng dạy, nội dung chương trình học.
     """
-    graph_context = retrieve_scope_knowledge_sync(
+    graph_task = retrieve_scope_knowledge(
         query or "nội dung giáo trình chương trình học",
         TOOL_SCOPE_MAP["search_training_curriculum"],
     )
-    try:
-        catalog = filter_by_query(
-            get_resource("/training-plans/registration-catalog"), query
-        )
-        return tool_result(
-            query,
-            {
-                "registrationCatalog": catalog,
-                "graphKnowledge": graph_context,
-            },
-            "Kết hợp cấu trúc gói/số buổi từ Java API và nội dung giáo trình chi tiết từ GraphRAG.",
-        )
-    except JavaCatalogError as exc:
+    java_task = get_resource("/training-plans/registration-catalog")
+    graph_context, java_result = await asyncio.gather(
+        graph_task, java_task, return_exceptions=True
+    )
+    if isinstance(graph_context, BaseException):
+        raise graph_context
+    if isinstance(java_result, JavaCatalogError):
         if graph_context.get("passages") or graph_context.get("facts"):
             return tool_result(
                 query,
@@ -88,7 +103,19 @@ def search_training_curriculum(query: str) -> dict[str, Any]:
                 },
                 "Trả về nội dung giáo trình chi tiết từ GraphRAG (Java Catalog tạm thời không khả dụng).",
             )
-        return tool_error(query, exc)
+        return tool_error(query, java_result)
+    if isinstance(java_result, BaseException):
+        raise java_result
+
+    catalog = filter_by_query(java_result, query)
+    return tool_result(
+        query,
+        {
+            "registrationCatalog": catalog,
+            "graphKnowledge": graph_context,
+        },
+        "Kết hợp cấu trúc gói/số buổi từ Java API và nội dung giáo trình chi tiết từ GraphRAG.",
+    )
 
 
 async def search_training_benefits(query: str) -> dict[str, Any]:
