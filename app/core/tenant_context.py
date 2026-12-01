@@ -122,10 +122,44 @@ async def require_internal_tenant_context(
     )
 
 
+async def resolve_direct_agent_context(
+    authorization: str | None = Header(default=None),
+    x_internal_service_token: str | None = Header(default=None, alias="X-Internal-Service-Token"),
+    x_tenant_id: str | None = Header(default=None, alias="X-Tenant-Id"),
+    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    x_user_roles: str | None = Header(default=None, alias="X-User-Roles"),
+    x_user_permissions: str | None = Header(default=None, alias="X-User-Permissions"),
+    x_user_access_token: str | None = Header(default=None, alias="X-User-Access-Token"),
+) -> TrustedTenantContext:
+    """FastAPI dependency for direct Mobile/Web agent requests (no internal gateway token required)."""
+    tenant_id = (x_tenant_id or "").strip()
+    if not tenant_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="X-Tenant-Id header is required.",
+        )
+
+    user_id = (x_user_id or "").strip() or "guest-anonymous"
+    bearer = _extract_bearer(authorization)
+    access_token = (x_user_access_token or "").strip() or bearer
+    roles = tuple(r.strip() for r in (x_user_roles or "").split(",") if r.strip())
+    permissions = tuple(p.strip() for p in (x_user_permissions or "").split(",") if p.strip())
+    source = "java-gateway" if (x_internal_service_token or "").strip() else "direct-client"
+    return TrustedTenantContext(
+        tenant_id=tenant_id,
+        user_id=user_id,
+        roles=roles,
+        permissions=permissions,
+        user_access_token=access_token,
+        source=source,
+    )
+
+
 __all__ = [
     "TrustedTenantContext",
     "get_current_tenant_context",
     "require_internal_tenant_context",
+    "resolve_direct_agent_context",
     "require_tenant_context",
     "require_tenant_id",
     "tenant_context_scope",

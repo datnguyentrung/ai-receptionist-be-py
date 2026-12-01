@@ -67,6 +67,10 @@ _SENSITIVE_KEY_TOKENS = (
     "embedding_vector",
     "content_base64",
     "image_bytes",
+    "cookie",
+    "set-cookie",
+    "national_code",
+    "cccd",
 )
 
 _SECRET_VALUE_PATTERNS: tuple[re.Pattern[str], ...] = (
@@ -92,12 +96,17 @@ def _scrub_string(value: str) -> str:
     result = value
     for pattern in _SECRET_VALUE_PATTERNS:
         result = pattern.sub(_REDACTED, result)
+    max_chars = max(128, int(getattr(settings, "OTEL_PAYLOAD_MAX_CHARS", 4000)))
+    if len(result) > max_chars:
+        return f"{result[:max_chars]}...(+{len(result) - max_chars} chars)"
     return result
 
 
 def scrub_sensitive_data(data: Any, *, _depth: int = 0) -> Any:
     """Recursively redact secrets, tokens, passwords, and biometric vectors."""
-    if _depth > 8:
+    max_depth = max(2, int(getattr(settings, "OTEL_PAYLOAD_MAX_DEPTH", 8)))
+    max_items = max(5, int(getattr(settings, "OTEL_PAYLOAD_MAX_ITEMS", 50)))
+    if _depth > max_depth:
         return "[TRUNCATED]"
     if data is None or isinstance(data, (bool, int, float)):
         return data
@@ -118,9 +127,9 @@ def scrub_sensitive_data(data: Any, *, _depth: int = 0) -> Any:
         # Redact high-dimensional numeric vectors (e.g. 512-d face embeddings)
         if len(data) >= 64 and all(isinstance(x, (int, float)) for x in data[:16]):
             return f"[REDACTED_VECTOR(len={len(data)})]"
-        items = [scrub_sensitive_data(item, _depth=_depth + 1) for item in data[:100]]
-        if len(data) > 100:
-            items.append(f"...(+{len(data) - 100} items)")
+        items = [scrub_sensitive_data(item, _depth=_depth + 1) for item in data[:max_items]]
+        if len(data) > max_items:
+            items.append(f"...(+{len(data) - max_items} items)")
         return items if isinstance(data, list) else tuple(items)
     return _scrub_string(str(data))
 
@@ -593,6 +602,37 @@ def set_span_output(span: Any, output_data: Any = None, **attributes: Any) -> No
         pass
 
 
+def set_span_error(
+    span: Any,
+    exc: BaseException,
+    *,
+    status_code: int | None = None,
+    extra: Mapping[str, Any] | None = None,
+) -> None:
+    """Record sanitized error details on the given span without raising."""
+    if span is None:
+        return
+    payload: dict[str, Any] = {
+        "error_type": type(exc).__name__,
+        "error": _scrub_string(str(exc)),
+    }
+    if status_code is not None:
+        payload["status_code"] = status_code
+    if extra:
+        payload.update(dict(extra))
+    try:
+        if hasattr(span, "update"):
+            span.update(
+                level="ERROR",
+                status_message=_scrub_string(str(exc))[:500],
+                output=scrub_sensitive_data(payload),
+            )
+            return
+        set_span_output(span, payload)
+    except Exception:
+        pass
+
+
 def traced_operation(
     name: str | None = None,
     *,
@@ -634,6 +674,7 @@ __all__ = [
     "initialize_observability",
     "observe_span",
     "scrub_sensitive_data",
+    "set_span_error",
     "set_span_output",
     "shutdown_observability",
     "trace_request_context",

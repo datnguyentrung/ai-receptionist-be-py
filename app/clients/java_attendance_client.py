@@ -5,7 +5,7 @@ from uuid import UUID
 
 import httpx
 
-from app.core.observability import observe_span, set_span_output
+from app.core.observability import observe_span, set_span_error, set_span_output
 
 
 class JavaCloudError(RuntimeError):
@@ -88,6 +88,8 @@ class JavaAttendanceClient:
                 response.raise_for_status()
                 set_span_output(span, {"status_code": response.status_code})
             except httpx.HTTPStatusError as exc:
+                set_span_error(span, exc, status_code=exc.response.status_code)
                 raise JavaCloudError(operation, exc.response.status_code) from exc
             except httpx.HTTPError as exc:
+                set_span_error(span, exc)
                 raise JavaCloudError(operation) from exc

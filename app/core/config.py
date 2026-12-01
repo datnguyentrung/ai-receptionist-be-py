@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     ADK_WEB_HOST: str = "127.0.0.1"
     ADK_WEB_PORT: int = 8001
     ADK_ALLOWED_ORIGINS: str = "http://localhost:8001,http://127.0.0.1:8001"
+    CORS_ALLOWED_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8081"
+    OTEL_PAYLOAD_MAX_CHARS: int = 4000
+    OTEL_PAYLOAD_MAX_ITEMS: int = 50
+    OTEL_PAYLOAD_MAX_DEPTH: int = 8
     ADK_SESSION_DB_URI: str = "sqlite:///./.adk/sessions.db"
     INGESTION_MAX_FILE_SIZE_BYTES: int = 20 * 1024 * 1024
     INGESTION_CHUNK_SIZE_CHARS: int = 6000

@@ -28,7 +28,7 @@ from app.agent.agent import app as adk_app
 from app.core.observability import set_span_output, trace_request_context
 from app.core.tenant_context import (
     TrustedTenantContext,
-    require_internal_tenant_context,
+    resolve_direct_agent_context,
     tenant_context_scope,
 )
 from app.generative_ui import get_generative_ui_service
@@ -87,21 +87,28 @@ def _commit_final_response(
     *,
     request_id: str,
     content: str,
+    content_blocks: list[dict[str, Any]] | None = None,
+    catalog_id: str | None = None,
+    catalog_hash: str | None = None,
 ) -> str:
     """Single commit point allowed to emit the atomic `final` SSE message."""
     cleaned = content.strip()
     if not cleaned:
         raise ValueError("Empty agent response")
-    return _sse_frame(
-        "final",
-        {
-            "type": "final",
-            "requestId": request_id,
-            "messageId": f"msg_{uuid4().hex[:12]}",
-            "content": cleaned,
-            "createdAt": datetime.now(timezone.utc).isoformat(),
-        },
-    )
+    payload: dict[str, Any] = {
+        "type": "final",
+        "requestId": request_id,
+        "messageId": f"msg_{uuid4().hex[:12]}",
+        "content": cleaned,
+        "createdAt": datetime.now(timezone.utc).isoformat(),
+    }
+    if content_blocks:
+        payload["contentBlocks"] = content_blocks
+    if catalog_id:
+        payload["catalogId"] = catalog_id
+    if catalog_hash:
+        payload["catalogHash"] = catalog_hash
+    return _sse_frame("final", payload)
 
 
 class AgentFileAttachment(BaseModel):
@@ -311,13 +318,12 @@ async def _stream_agent_events(
         else f"{tenant_context.tenant_id}:{session_id}"
     )
 
-    # Legacy SSE clients never negotiated A2UI; prevent capability leakage when a
-    # session is reused after a rich HTTP request.
+    # Enable A2UI on SSE stream when globally enabled so clients can receive rich UI blocks.
     await _set_a2ui_session_state(
         runner,
         scoped_user_id=scoped_user_id,
         scoped_session_id=scoped_session_id,
-        enabled=False,
+        enabled=True,
     )
 
     logger.info(
@@ -431,9 +437,31 @@ async def _stream_agent_events(
                             last_status = ChatStatus.GENERATING
                             yield _status_frame(request_id, ChatStatus.GENERATING)
 
+            a2ui_service = get_generative_ui_service()
+            blocks, _ = a2ui_service.compile_and_remember(
+                draft_response,
+                enabled=True,
+                tenant_id=tenant_context.tenant_id,
+                user_id=tenant_context.user_id,
+                session_id=scoped_session_id,
+                text_requested=any(
+                    word in user_text_preview.casefold()
+                    for word in ("markdown", "văn bản", "không dùng ui")
+                ),
+            )
+            markdown_text = (
+                "\n\n".join(
+                    b["text"] for b in blocks if b.get("type") == "markdown" and b.get("text")
+                ).strip()
+                or draft_response
+            )
+            has_a2ui = any(b.get("type") == "a2ui" for b in blocks)
             final_frame = _commit_final_response(
                 request_id=request_id,
-                content=draft_response,
+                content=markdown_text,
+                content_blocks=blocks if has_a2ui else None,
+                catalog_id=a2ui_service.catalog_id if has_a2ui else None,
+                catalog_hash=a2ui_service.catalog_hash if has_a2ui else None,
             )
             terminal_status = ChatStatus.COMPLETED
             total_ms = round((time.perf_counter() - started_at) * 1000)
@@ -485,7 +513,7 @@ async def _stream_agent_events(
 @router.get("/a2ui/catalog/manifest")
 async def get_a2ui_catalog_manifest(
     tenant_context: Annotated[
-        TrustedTenantContext, Depends(require_internal_tenant_context)
+        TrustedTenantContext, Depends(resolve_direct_agent_context)
     ],
 ):
     del tenant_context
@@ -496,7 +524,7 @@ async def get_a2ui_catalog_manifest(
 async def chat_non_streaming(
     request: A2uiChatRequest,
     tenant_context: Annotated[
-        TrustedTenantContext, Depends(require_internal_tenant_context)
+        TrustedTenantContext, Depends(resolve_direct_agent_context)
     ],
 ) -> A2uiChatResponse:
     service = get_generative_ui_service()
@@ -590,7 +618,7 @@ async def chat_non_streaming(
 async def handle_a2ui_action(
     request: A2uiActionRequest,
     tenant_context: Annotated[
-        TrustedTenantContext, Depends(require_internal_tenant_context)
+        TrustedTenantContext, Depends(resolve_direct_agent_context)
     ],
 ) -> A2uiChatResponse:
     service = get_generative_ui_service()
@@ -666,7 +694,7 @@ async def handle_a2ui_action(
 async def stream_agent_chat(
     request: AgentChatRequest,
     tenant_context: Annotated[
-        TrustedTenantContext, Depends(require_internal_tenant_context)
+        TrustedTenantContext, Depends(resolve_direct_agent_context)
     ],
 ) -> StreamingResponse:
     """Chat với ADK Agent qua luồng Server-Sent Events (SSE) dùng JSON payload."""
@@ -694,7 +722,7 @@ async def stream_agent_chat(
 @router.post("/chat/upload/stream")
 async def stream_agent_chat_with_upload(
     tenant_context: Annotated[
-        TrustedTenantContext, Depends(require_internal_tenant_context)
+        TrustedTenantContext, Depends(resolve_direct_agent_context)
     ],
     message: Annotated[str, Form()] = "",
     session_id: Annotated[str | None, Form()] = None,
@@ -730,7 +758,7 @@ async def stream_agent_chat_with_upload(
 async def get_agent_session(
     session_id: str,
     tenant_context: Annotated[
-        TrustedTenantContext, Depends(require_internal_tenant_context)
+        TrustedTenantContext, Depends(resolve_direct_agent_context)
     ],
 ) -> dict[str, Any]:
     """Lấy trạng thái (`state`) và số lượng sự kiện của một phiên chat ADK."""

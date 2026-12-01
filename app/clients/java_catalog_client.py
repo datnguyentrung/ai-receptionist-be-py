@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx
 
-from app.core.observability import observe_span, set_span_output
+from app.core.observability import observe_span, set_span_error, set_span_output
 
 
 class JavaCatalogError(RuntimeError):
@@ -65,11 +65,14 @@ class JavaCatalogClient:
                     }
                     response = await self._client.get(path, params=params, headers=fallback_headers)
                 response.raise_for_status()
-                set_span_output(span, {"status_code": response.status_code})
-                return response.json()
+                payload = response.json()
+                set_span_output(span, {"status_code": response.status_code, "body": payload})
+                return payload
             except httpx.HTTPStatusError as exc:
+                set_span_error(span, exc, status_code=exc.response.status_code)
                 raise JavaCatalogError(path, exc.response.status_code) from exc
             except (httpx.HTTPError, ValueError) as exc:
+                set_span_error(span, exc)
                 raise JavaCatalogError(path) from exc
 
     async def get_page(self, path: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
