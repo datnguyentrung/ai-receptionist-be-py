@@ -7,6 +7,8 @@ lifecycle and can later be replaced by Redis without changing API handlers.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from threading import RLock
+from time import monotonic
 from typing import Any
 
 from app.generative_ui.validator import A2uiValidationFailure, declared_action
@@ -21,28 +23,55 @@ class SurfaceRecord:
     components: list[dict[str, Any]]
     data_model: dict[str, Any]
     processed_events: dict[str, dict[str, Any]] = field(default_factory=dict)
+    touched_at: float = field(default_factory=monotonic)
 
 
 class SurfaceStore:
-    def __init__(self) -> None:
+    def __init__(self, *, ttl_seconds: float = 3600, max_records: int = 1000) -> None:
         self._records: dict[tuple[str, str], SurfaceRecord] = {}
+        self._ttl_seconds = ttl_seconds
+        self._max_records = max_records
+        self._lock = RLock()
+
+    def _prune(self) -> None:
+        cutoff = monotonic() - self._ttl_seconds
+        expired = [
+            key for key, record in self._records.items() if record.touched_at < cutoff
+        ]
+        for key in expired:
+            self._records.pop(key, None)
+        overflow = len(self._records) - self._max_records
+        if overflow > 0:
+            oldest = sorted(
+                self._records, key=lambda key: self._records[key].touched_at
+            )
+            for key in oldest[:overflow]:
+                self._records.pop(key, None)
 
     def remember(
-        self, *, tenant_id: str, user_id: str, session_id: str, messages: list[dict[str, Any]]
+        self,
+        *,
+        tenant_id: str,
+        user_id: str,
+        session_id: str,
+        messages: list[dict[str, Any]],
     ) -> None:
-        for message in messages:
-            surface = message.get("createSurface")
-            if not isinstance(surface, dict):
-                continue
-            surface_id = str(surface["surfaceId"])
-            self._records[(tenant_id, surface_id)] = SurfaceRecord(
-                tenant_id=tenant_id,
-                user_id=user_id,
-                session_id=session_id,
-                surface_id=surface_id,
-                components=list(surface.get("components") or []),
-                data_model=dict(surface.get("dataModel") or {}),
-            )
+        with self._lock:
+            self._prune()
+            for message in messages:
+                surface = message.get("createSurface")
+                if not isinstance(surface, dict):
+                    continue
+                surface_id = str(surface["surfaceId"])
+                self._records[(tenant_id, surface_id)] = SurfaceRecord(
+                    tenant_id=tenant_id,
+                    user_id=user_id,
+                    session_id=session_id,
+                    surface_id=surface_id,
+                    components=list(surface.get("components") or []),
+                    data_model=dict(surface.get("dataModel") or {}),
+                )
+            self._prune()
 
     def authorize(
         self,
@@ -55,14 +84,25 @@ class SurfaceStore:
         action_name: str,
         event_id: str,
     ) -> tuple[SurfaceRecord, dict[str, Any] | None]:
-        record = self._records.get((tenant_id, surface_id))
-        if record is None:
-            raise A2uiValidationFailure("Unknown or expired surface")
-        if record.user_id != user_id or record.session_id != session_id:
-            raise A2uiValidationFailure("Surface does not belong to this session")
-        if not declared_action(record.components, component_id, action_name):
-            raise A2uiValidationFailure("Action was not declared by source component")
-        return record, record.processed_events.get(event_id)
+        with self._lock:
+            self._prune()
+            record = self._records.get((tenant_id, surface_id))
+            if record is None:
+                raise A2uiValidationFailure("Unknown or expired surface")
+            if record.user_id != user_id or record.session_id != session_id:
+                raise A2uiValidationFailure("Surface does not belong to this session")
+            if not declared_action(record.components, component_id, action_name):
+                raise A2uiValidationFailure(
+                    "Action was not declared by source component"
+                )
+            record.touched_at = monotonic()
+            return record, record.processed_events.get(event_id)
 
-    def commit(self, record: SurfaceRecord, event_id: str, response: dict[str, Any]) -> None:
-        record.processed_events[event_id] = response
+    def commit(
+        self, record: SurfaceRecord, event_id: str, response: dict[str, Any]
+    ) -> None:
+        with self._lock:
+            record.processed_events[event_id] = response
+            record.touched_at = monotonic()
+            while len(record.processed_events) > 100:
+                record.processed_events.pop(next(iter(record.processed_events)))

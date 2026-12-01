@@ -121,19 +121,17 @@ def test_conditional_agent_authored_a2ui() -> None:
             state={"a2ui:enabled": True, "a2ui:presentation_mode": "TEXT"}
         )
         ctx_gen = SimpleNamespace(
-            state={"a2ui:enabled": True, "a2ui:presentation_mode": "GENERATIVE_UI"}
+            state={
+                "a2ui:enabled": True,
+                "presentation:data_available": True,
+                "presentation:preference": "AUTO",
+            }
         )
 
         assert await provider(ctx_text) == "BASE"
         gen_prompt = await provider(ctx_gen)
-        assert len(gen_prompt) > len("BASE") + 1000
-        assert (
-            compact_a2ui_instruction(
-                ("markdown", "section", "stack", "comparison_table")
-            )
-            in gen_prompt
-        )
-        assert "- upload:" not in gen_prompt
+        assert "<render-request>" not in gen_prompt
+        assert "comparison_table" not in gen_prompt
 
         pres = decide_presentation_mode(a2ui_enabled=True, custom_ui_requested=True)
         assert pres.mode == PresentationMode.GENERATIVE_UI

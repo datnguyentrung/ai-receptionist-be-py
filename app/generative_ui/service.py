@@ -1,22 +1,35 @@
-"""Deep module interface for response compilation and renderer actions."""
+"""Deep module interface for response assembly, A2UI compilation, and renderer actions."""
 
 from __future__ import annotations
 
 import json
 from functools import lru_cache
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+if TYPE_CHECKING:
+    from app.agent.orchestration.response_composer import ComposerResult
 from app.core.config import settings
-from app.core.observability import observe_span
+from app.core.observability import observe_span, set_span_output
 from app.generative_ui.catalog import catalog_manifest, load_catalog
 from app.generative_ui.compiler import compile_response
-from app.generative_ui.models import ClientCapabilities, RendererAction
-from app.generative_ui.surface_store import SurfaceRecord, SurfaceStore
-from app.generative_ui.presentation_policy import (
-    decide_presentation_mode,
-    PresentationMode,
+from app.generative_ui.contracts import MarkdownDraft
+from app.generative_ui.invocation_context import (
+    PresentationInvocationContext,
+    current_presentation_invocation,
 )
-from app.core.observability import set_span_output
+from app.generative_ui.models import ClientCapabilities, RendererAction
+from app.generative_ui.orchestrator import presentation_orchestrator
+from app.generative_ui.presentation.fallback import resolve_safe_fallback_text
+from app.generative_ui.presentation.models import (
+    PresentationResult,
+    PresentationStatus,
+)
+from app.generative_ui.presentation_policy import (
+    PresentationMode,
+    decide_presentation_mode,
+)
+from app.generative_ui.response_draft import parse_response_draft
+from app.generative_ui.surface_store import SurfaceRecord, SurfaceStore
 from app.utils.ingestion_logger import write_raw_trace
 
 
@@ -79,6 +92,191 @@ class GenerativeUiService:
                 )
         return blocks, fallback
 
+    async def assemble_composed_response(
+        self,
+        composer_result: ComposerResult,
+        *,
+        invocation: PresentationInvocationContext,
+        enabled: bool,
+        tenant_id: str,
+        user_id: str,
+        session_id: str,
+        text_requested: bool = False,
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """Assemble final Markdown/A2UI blocks from UnifiedResponseComposer output."""
+        with observe_span("response.assemble", as_type="chain") as span:
+            if (
+                not enabled
+                or text_requested
+                or not composer_result.should_render_ui()
+                or composer_result.presentation_plan is None
+            ):
+                text = resolve_safe_fallback_text(
+                    full_text_answer=composer_result.full_text_answer
+                )
+                set_span_output(
+                    span,
+                    {
+                        "mode": "TEXT",
+                        "fallback_used": False,
+                        "status": composer_result.status.value,
+                    },
+                )
+                return [{"type": "markdown", "text": text}], False
+
+            plans = [
+                composer_result.presentation_plan,
+                *composer_result.additional_plans,
+            ]
+            compiled_results: list[PresentationResult] = []
+            for plan in plans:
+                res = await presentation_orchestrator.render_plan(plan, invocation)
+                if res.status != PresentationStatus.SUCCESS:
+                    compiled_results.append(res)
+                    break
+                compiled_results.append(res)
+
+            all_valid = bool(compiled_results) and all(
+                r.status == PresentationStatus.SUCCESS for r in compiled_results
+            )
+            if not all_valid:
+                failed = next(
+                    (r for r in compiled_results if r.status != PresentationStatus.SUCCESS),
+                    None,
+                )
+                failure_code = (
+                    failed.issues[0].code
+                    if failed and failed.issues
+                    else (failed.status.value if failed else "UNKNOWN")
+                )
+                with observe_span(
+                    "fallback.resolve",
+                    as_type="chain",
+                    attributes={
+                        "presentation_status": failed.status.value if failed else "ERROR",
+                        "failure_code": failure_code,
+                        "fallback_type": "FULL_TEXT_ANSWER",
+                    },
+                ):
+                    text = resolve_safe_fallback_text(
+                        full_text_answer=composer_result.full_text_answer
+                    )
+                set_span_output(
+                    span,
+                    {
+                        "mode": "TEXT_FALLBACK",
+                        "fallback_used": True,
+                        "failure_code": failure_code,
+                    },
+                )
+                return [{"type": "markdown", "text": text}], True
+
+            all_messages = [
+                msg for r in compiled_results for msg in r.messages
+            ]
+            self.surfaces.remember(
+                tenant_id=tenant_id,
+                user_id=user_id,
+                session_id=session_id,
+                messages=all_messages,
+            )
+            intro = (
+                (composer_result.supplementary_text or "").strip()
+                or "Anh/chị có thể tham khảo thông tin chi tiết dưới đây."
+            )
+            blocks: list[dict[str, Any]] = [
+                {"type": "markdown", "text": intro},
+                {"type": "a2ui", "messages": all_messages},
+            ]
+            set_span_output(
+                span,
+                {
+                    "mode": "UI",
+                    "fallback_used": False,
+                    "surface_count": sum(len(r.surface_ids) for r in compiled_results),
+                },
+            )
+            return blocks, False
+
+    async def assemble_response(
+        self,
+        raw_response: str,
+        *,
+        enabled: bool,
+        tenant_id: str,
+        user_id: str,
+        session_id: str,
+        text_requested: bool = False,
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """Materialize ordered Markdown/A2UI blocks; prefers UnifiedResponseComposer state when present."""
+        invocation = current_presentation_invocation()
+        if invocation is not None and invocation.composer_state is not None:
+            from app.agent.orchestration.response_composer import ComposerResult
+
+            if isinstance(invocation.composer_state, ComposerResult):
+                return await self.assemble_composed_response(
+                    invocation.composer_state,
+                    invocation=invocation,
+                    enabled=enabled,
+                    tenant_id=tenant_id,
+                    user_id=user_id,
+                    session_id=session_id,
+                    text_requested=text_requested,
+                )
+
+        if not enabled or text_requested:
+            visible = raw_response.split("<render-request>", 1)[0].strip()
+            return [
+                {"type": "markdown", "text": visible or raw_response.strip()}
+            ], False
+
+        if invocation is None:
+            return self.compile_and_remember(
+                raw_response,
+                enabled=enabled,
+                tenant_id=tenant_id,
+                user_id=user_id,
+                session_id=session_id,
+            )
+
+        draft, fallback = parse_response_draft(raw_response)
+        blocks: list[dict[str, Any]] = []
+        with observe_span("response.assembly", as_type="chain") as span:
+            for draft_block in draft.blocks:
+                if isinstance(draft_block, MarkdownDraft):
+                    blocks.append({"type": "markdown", "text": draft_block.text})
+                    continue
+                result = await presentation_orchestrator.render(
+                    draft_block.request, invocation
+                )
+                if result.status != "RENDERED":
+                    fallback = True
+                    continue
+                blocks.append({"type": "a2ui", "messages": result.messages})
+                self.surfaces.remember(
+                    tenant_id=tenant_id,
+                    user_id=user_id,
+                    session_id=session_id,
+                    messages=result.messages,
+                )
+            if not any(block["type"] == "markdown" for block in blocks):
+                blocks.insert(
+                    0,
+                    {
+                        "type": "markdown",
+                        "text": "Dữ liệu đã được chuẩn bị trong giao diện bên dưới.",
+                    },
+                )
+            set_span_output(
+                span,
+                {
+                    "block_count": len(blocks),
+                    "artifact_count": sum(b["type"] == "a2ui" for b in blocks),
+                    "fallback_used": fallback,
+                },
+            )
+        return blocks, fallback
+
     def authorize_action(
         self,
         *,
@@ -117,6 +315,14 @@ class GenerativeUiService:
     @property
     def manifest(self):
         return catalog_manifest()
+
+    @property
+    def catalog_id(self) -> str:
+        return self.manifest.catalog_id
+
+    @property
+    def catalog_hash(self) -> str:
+        return self.manifest.catalog_hash
 
 
 @lru_cache(maxsize=1)

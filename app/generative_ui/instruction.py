@@ -1,52 +1,58 @@
-"""Cached, compact prompt capability composed into existing agent instructions."""
+"""Inject the small deferred-render interface only after business data exists."""
 
 from __future__ import annotations
 
-from functools import lru_cache
 from typing import Any
 
-from app.generative_ui.catalog import load_catalog
+DEFERRED_RENDER_INSTRUCTION = """
+
+## Optional deferred rendering
+Answer the user's question first. Use rendering only when it materially improves
+comparison, selection, visualization, data exploration, input, or task completion.
+Prefer concise Markdown for facts, explanations, and single-value answers. Never
+render merely because structured data or multiple rows exist. Never invent data,
+identifiers, fields, or actions.
+
+When rendering adds real value, place this block exactly where the interface should
+appear. Use only dataRef values returned by business tools:
+<render-request>{"capability":"COMPARISON","dataRefs":["dref_..."]}</render-request>
+
+Do NOT duplicate the same table or record list in Markdown when you emit a
+<render-request> block — write only a brief intro and any helpful notes/follow-up.
+
+Allowed capabilities: COLLECTION, COMPARISON, DETAIL, SELECTION, FORM,
+VISUALIZATION, TIMELINE, CUSTOM. The backend selects and validates components.
+Do not output A2UI JSON, HTML, JavaScript, CSS, or component schemas.
+""".rstrip()
 
 
-@lru_cache(maxsize=16)
-def compact_a2ui_instruction(capabilities: tuple[str, ...] | None = None) -> str:
-    catalog = load_catalog().document
-    lines = [
-        "\n\n## A2UI 1.0 output capability",
-        "Use UI only when interaction or structured visualization improves the answer.",
-        (
-            "Return normal Markdown plus zero or more blocks exactly as "
-            "<a2ui-json>[A2UI messages]</a2ui-json>. Never output HTML, JS or CSS."
-        ),
-        (
-            f"Every createSurface must use catalogId {catalog['catalogId']!r}, a globally "
-            "unique surfaceId, a flat components list, and a component with id 'root'."
-        ),
-        "Use only event actions; never invent functions, endpoints or action side effects.",
-        "Available components (required properties are shown):",
-    ]
-    for name, schema in catalog["components"].items():
-        if capabilities and name not in capabilities:
-            continue
-        required = [item for item in schema.get("required", []) if item != "component"]
-        suffix = f"; required: {', '.join(required)}" if required else ""
-        lines.append(f"- {name}: {schema.get('description', '')}{suffix}")
-    lines.append(str(catalog.get("instructions", "")))
-    return "\n".join(lines)
+def compact_a2ui_instruction(
+    capabilities: tuple[str, ...] | None = None,
+) -> str:
+    """Compatibility name for callers; component schemas are intentionally ignored."""
+    del capabilities
+    return DEFERRED_RENDER_INSTRUCTION
 
 
 def compose_instruction(base_instruction: str):
-    """Return an ADK instruction provider; A2UI is injected only when GENERATIVE_UI is active."""
+    """Return a provider that keeps domain agents focused on grounded data & narrative.
+
+    Presentation planning is owned by UnifiedResponseComposer at the end of the turn.
+    """
 
     async def provider(context: Any) -> str:
-        enabled = bool(context.state.get("a2ui:enabled", False))
-        mode = str(context.state.get("a2ui:presentation_mode", "TEXT"))
-        if not enabled or mode != "GENERATIVE_UI":
-            return base_instruction
-        capabilities = tuple(
-            context.state.get("a2ui:capabilities")
-            or ("markdown", "section", "stack", "comparison_table")
-        )
-        return base_instruction + compact_a2ui_instruction(capabilities)
+        if context.state.get("adaptive:branch_scope"):
+            return base_instruction + (
+                "\nThis is a parallel domain branch. Return only your grounded narrative; "
+                "do not emit render-request or A2UI JSON blocks."
+            )
+        return base_instruction
 
     return provider
+
+
+__all__ = [
+    "DEFERRED_RENDER_INSTRUCTION",
+    "compact_a2ui_instruction",
+    "compose_instruction",
+]

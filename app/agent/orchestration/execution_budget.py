@@ -45,6 +45,23 @@ def canonicalize_tool_args(args: dict[str, Any] | None) -> str:
     return json.dumps(args, sort_keys=True, ensure_ascii=False, default=str)
 
 
+class RequestDeadline:
+    """Monotonic deadline tracker with configurable margin checks."""
+
+    def __init__(self, deadline_monotonic: float) -> None:
+        self._deadline = deadline_monotonic
+
+    @property
+    def deadline_monotonic(self) -> float:
+        return self._deadline
+
+    def remaining_seconds(self) -> float:
+        return max(0.0, self._deadline - time.monotonic())
+
+    def has_remaining_time(self, min_seconds: float = 0.0) -> bool:
+        return (self._deadline - time.monotonic()) > max(0.0, min_seconds)
+
+
 class ExecutionBudget:
     """Concurrency-safe per-request budget, loop guard, and read-only result cache."""
 
@@ -66,26 +83,114 @@ class ExecutionBudget:
         self._loaded_skills: set[tuple[str, str]] = set()
         self.token_records: list[TokenBreakdown] = []
         self.deadline = time.monotonic() + self.limits.deadline_seconds
+        self.request_deadline = RequestDeadline(self.deadline)
         self._agent_llm_calls: dict[str, int] = {}
         self._calls_per_tool: dict[tuple[str, str], int] = {}
+        self._reservations: dict[str, int] = {}
         self.invocation_id = ""
         self.execution_path = "AGENTIC_PATH"
 
-    async def acquire_llm_call(self, agent_id: str = "") -> tuple[bool, str | None]:
-        """Reserve one LLM call slot; returns (allowed, reason_code)."""
+    @property
+    def total_calls(self) -> int:
+        return self.limits.max_llm_calls
+
+    @property
+    def used_calls(self) -> int:
+        return self.llm_calls
+
+    @property
+    def reserved_calls(self) -> int:
+        return sum(self._reservations.values())
+
+    def remaining_calls(self) -> int:
+        return max(0, self.limits.max_llm_calls - self.llm_calls)
+
+    def available_unreserved_calls(self) -> int:
+        return max(
+            0, self.limits.max_llm_calls - self.llm_calls - self.reserved_calls
+        )
+
+    def has_remaining_time(self, min_seconds: float = 0.0) -> bool:
+        return self.request_deadline.has_remaining_time(min_seconds)
+
+    async def reserve(self, purpose: str, calls: int = 1) -> bool:
+        """Atomically reserve LLM call capacity for a named purpose (e.g. final_response)."""
+        if calls <= 0 or not purpose:
+            return False
         async with self._lock:
-            if (
-                time.monotonic() >= self.deadline
-                or self.llm_calls >= self.limits.max_llm_calls
-                or self._agent_llm_calls.get(agent_id, 0)
-                >= self.limits.max_agent_llm_calls
-            ):
+            if not self.request_deadline.has_remaining_time():
+                return False
+            available = (
+                self.limits.max_llm_calls - self.llm_calls - self.reserved_calls
+            )
+            if calls > available:
+                return False
+            self._reservations[purpose] = self._reservations.get(purpose, 0) + calls
+            return True
+
+    async def release_reservation(self, purpose: str) -> None:
+        """Release any unused reserved slots for a purpose back to the shared pool."""
+        async with self._lock:
+            self._reservations.pop(purpose, None)
+
+    async def acquire_llm_call(
+        self,
+        purpose: str = "",
+        *,
+        reservation: str | None = None,
+    ) -> tuple[bool, str | None]:
+        """Acquire one LLM call slot; returns (allowed, reason_code)."""
+        agent_id = purpose
+        async with self._lock:
+            if not self.request_deadline.has_remaining_time():
+                self.exhausted = True
+                self.exhaustion_reason = "EXECUTION_DEADLINE_EXCEEDED"
+                return False, self.exhaustion_reason
+
+            if self._agent_llm_calls.get(agent_id, 0) >= self.limits.max_agent_llm_calls:
                 self.exhausted = True
                 self.exhaustion_reason = "EXECUTION_BUDGET_EXHAUSTED"
                 return False, self.exhaustion_reason
+
+            if reservation and self._reservations.get(reservation, 0) > 0:
+                if self.llm_calls >= self.limits.max_llm_calls:
+                    self.exhausted = True
+                    self.exhaustion_reason = "EXECUTION_BUDGET_EXHAUSTED"
+                    return False, self.exhaustion_reason
+                remaining_res = self._reservations[reservation] - 1
+                if remaining_res > 0:
+                    self._reservations[reservation] = remaining_res
+                else:
+                    self._reservations.pop(reservation, None)
+                self.llm_calls += 1
+                self._agent_llm_calls[agent_id] = (
+                    self._agent_llm_calls.get(agent_id, 0) + 1
+                )
+                return True, None
+
+            unreserved = (
+                self.limits.max_llm_calls - self.llm_calls - self.reserved_calls
+            )
+            if unreserved <= 0:
+                self.exhausted = True
+                self.exhaustion_reason = "EXECUTION_BUDGET_EXHAUSTED"
+                return False, self.exhaustion_reason
+
             self.llm_calls += 1
             self._agent_llm_calls[agent_id] = self._agent_llm_calls.get(agent_id, 0) + 1
             return True, None
+
+    def snapshot(self) -> dict[str, Any]:
+        """Return instantaneous budget counters including reservations."""
+        return {
+            "total_calls": self.total_calls,
+            "used_calls": self.used_calls,
+            "reserved_calls": self.reserved_calls,
+            "available_unreserved_calls": self.available_unreserved_calls(),
+            "remaining_calls": self.remaining_calls(),
+            "reservations": dict(self._reservations),
+            "remaining_seconds": round(self.request_deadline.remaining_seconds(), 3),
+        }
 
     async def check_and_record_tool_call(
         self,
@@ -169,6 +274,8 @@ class ExecutionBudget:
         total_cached = sum(r.cached_input_tokens for r in self.token_records)
         return {
             "llm_call_count": self.llm_calls,
+            "reserved_llm_calls": self.reserved_calls,
+            "available_unreserved_calls": self.available_unreserved_calls(),
             "tool_call_count": self.tool_calls,
             "skill_load_count": self.skill_load_calls,
             "skill_activation_count": self.skill_activation_count,
@@ -184,8 +291,10 @@ class ExecutionBudget:
 __all__ = [
     "BudgetLimits",
     "ExecutionBudget",
+    "RequestDeadline",
     "TokenBreakdown",
     "canonicalize_tool_args",
+    "current_execution_budget",
 ]
 
 # Inherited by asyncio tasks, never shared between concurrent invocations.

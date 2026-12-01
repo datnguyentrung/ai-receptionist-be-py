@@ -6,37 +6,12 @@ from typing import Any
 
 from google.adk import skills
 from google.adk.agents import Agent
-from google.adk.tools.skill_toolset import SkillToolset
 
 from app.agent.adk.model_factory import create_model
-from app.agent.skills.local_skill_registry import LocalSkillRegistry
-from app.agent.skills.skill_loader import SkillDescriptor
+from app.generative_ui.data_tools import capture_data_tool
 from app.generative_ui.instruction import compose_instruction
 
 SKILLS_ROOT = Path(__file__).resolve().parents[1] / "skills"
-
-
-def build_domain_skill_toolset(
-    skill_codes: Sequence[str],
-    additional_tools: Sequence[Any] = (),
-) -> SkillToolset:
-    """Build a SkillToolset scoped strictly to one domain's skills and tools."""
-    descriptors: list[SkillDescriptor] = []
-    for code in skill_codes:
-        skill_dir = SKILLS_ROOT / code
-        loaded_skill = skills.load_skill_from_dir(skill_dir)
-        descriptors.append(
-            SkillDescriptor(
-                code=code,
-                directory=skill_dir,
-                frontmatter=loaded_skill.frontmatter,
-            )
-        )
-
-    return SkillToolset(
-        registry=LocalSkillRegistry(descriptors),
-        additional_tools=list(additional_tools),
-    )
 
 
 def _load_domain_skill_instructions(skill_codes: Sequence[str]) -> str:
@@ -69,7 +44,7 @@ def create_skill_domain_agent(
 
     base_provider = compose_instruction(full_instruction)
 
-    async def instruction_provider(context):
+    async def instruction_provider(context: Any) -> str:
         text = await base_provider(context)
         if context.state.get("adaptive:branch_scope") == name:
             text += (
@@ -83,8 +58,8 @@ def create_skill_domain_agent(
         model=create_model(),
         description=description,
         instruction=instruction_provider,
-        tools=list(additional_tools),
+        tools=[capture_data_tool(tool) for tool in additional_tools],
     )
 
 
-__all__ = ["build_domain_skill_toolset", "create_skill_domain_agent"]
+__all__ = ["create_skill_domain_agent"]

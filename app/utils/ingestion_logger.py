@@ -129,9 +129,6 @@ def reset_log_file() -> None:
     try:
         LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        if LOG_FILE.exists() and LOG_FILE.stat().st_size:
-            stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-            LOG_FILE.replace(LOG_FILE.with_name(f"log-{stamp}.txt"))
         with open(LOG_FILE, "w", encoding="utf-8") as f:
             f.write(f"# Ingestion Real-time Logs (Started at {now_str})\n\n")
     except Exception as e:

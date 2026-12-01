@@ -7,16 +7,17 @@ import json
 import logging
 import time
 from collections.abc import AsyncGenerator
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from fastapi.responses import StreamingResponse
-from google.adk.agents.run_config import RunConfig, StreamingMode
+from google.adk.agents import RunConfig
+from google.adk.agents._streaming_mode import StreamingMode
 from google.adk.artifacts import InMemoryArtifactService
 from google.adk.events import Event, EventActions
 from google.adk.runners import Runner
@@ -32,11 +33,16 @@ from app.core.tenant_context import (
     tenant_context_scope,
 )
 from app.generative_ui import get_generative_ui_service
+from app.generative_ui.invocation_context import (
+    PresentationInvocationContext,
+    presentation_invocation_scope,
+)
 from app.generative_ui.models import (
     A2uiActionRequest,
     A2uiChatRequest,
     A2uiChatResponse,
     A2uiContentBlock,
+    ClientCapabilities,
     MarkdownContentBlock,
 )
 from app.generative_ui.validator import A2uiValidationFailure
@@ -100,7 +106,7 @@ def _commit_final_response(
         "requestId": request_id,
         "messageId": f"msg_{uuid4().hex[:12]}",
         "content": cleaned,
-        "createdAt": datetime.now(timezone.utc).isoformat(),
+        "createdAt": datetime.now(UTC).isoformat(),
     }
     if content_blocks:
         payload["contentBlocks"] = content_blocks
@@ -153,6 +159,12 @@ class AgentChatRequest(BaseModel):
         default=True,
         description="Bật StreamingMode.SSE để nhận từng chunk token ngay khi LLM sinh ra.",
     )
+    capabilities: ClientCapabilities = Field(default_factory=ClientCapabilities)
+    presentation_preference: Literal["AUTO", "TEXT_ONLY", "UI_ALLOWED"] = Field(
+        default="AUTO", alias="presentationPreference"
+    )
+
+    model_config = {"populate_by_name": True}
 
 
 @lru_cache(maxsize=1)
@@ -240,7 +252,18 @@ async def _set_a2ui_session_state(
     scoped_user_id: str,
     scoped_session_id: str,
     enabled: bool,
+    presentation_preference: str = "AUTO",
+    capabilities: ClientCapabilities | None = None,
 ) -> None:
+    state_delta = {
+        "a2ui:enabled": enabled,
+        "presentation:preference": presentation_preference,
+        "a2ui:capabilities": list(
+            (capabilities or ClientCapabilities()).supported_component_types
+        ),
+        "presentation:data_available": False,
+        "presentation:data_refs": [],
+    }
     session = await runner.session_service.get_session(
         app_name=runner.app_name,
         user_id=scoped_user_id,
@@ -251,14 +274,14 @@ async def _set_a2ui_session_state(
             app_name=runner.app_name,
             user_id=scoped_user_id,
             session_id=scoped_session_id,
-            state={"a2ui:enabled": enabled},
+            state=state_delta,
         )
         return
     await runner.session_service.append_event(
         session,
         Event(
             author="a2ui_capability",
-            actions=EventActions(state_delta={"a2ui:enabled": enabled}),
+            actions=EventActions(state_delta=state_delta),
         ),
     )
 
@@ -270,6 +293,8 @@ async def _run_agent_once(
     session_id: str,
     user_content: types.Content,
     a2ui_enabled: bool,
+    presentation_preference: str = "AUTO",
+    capabilities: ClientCapabilities | None = None,
 ) -> tuple[str, str]:
     scoped_user_id, scoped_session_id = _scoped_ids(tenant_context, session_id)
     await _set_a2ui_session_state(
@@ -277,6 +302,8 @@ async def _run_agent_once(
         scoped_user_id=scoped_user_id,
         scoped_session_id=scoped_session_id,
         enabled=a2ui_enabled,
+        presentation_preference=presentation_preference,
+        capabilities=capabilities,
     )
     draft_response = ""
     with tenant_context_scope(tenant_context):
@@ -307,6 +334,8 @@ async def _stream_agent_events(
     session_id: str,
     user_content: types.Content,
     stream_tokens: bool,
+    capabilities: ClientCapabilities,
+    presentation_preference: Literal["AUTO", "TEXT_ONLY", "UI_ALLOWED"],
 ) -> AsyncGenerator[str, None]:
     del stream_tokens  # Non-streaming atomic response; SSE carries status only.
     request_id = f"req_{uuid4().hex[:12]}"
@@ -318,12 +347,15 @@ async def _stream_agent_events(
         else f"{tenant_context.tenant_id}:{session_id}"
     )
 
-    # Enable A2UI on SSE stream when globally enabled so clients can receive rich UI blocks.
+    a2ui_service = get_generative_ui_service()
+    a2ui_enabled = a2ui_service.is_negotiated(capabilities)
     await _set_a2ui_session_state(
         runner,
         scoped_user_id=scoped_user_id,
         scoped_session_id=scoped_session_id,
-        enabled=True,
+        enabled=a2ui_enabled,
+        presentation_preference=presentation_preference,
+        capabilities=capabilities,
     )
 
     logger.info(
@@ -353,7 +385,7 @@ async def _stream_agent_events(
     terminal_status = ChatStatus.FAILED
 
     user_text_preview = " ".join(
-        p.text for p in (user_content.parts or []) if getattr(p, "text", None)
+        str(p.text) for p in (user_content.parts or []) if getattr(p, "text", None)
     ).strip()
     root_agent_name = getattr(
         getattr(adk_app, "root_agent", None), "name", "root_agent"
@@ -377,81 +409,83 @@ async def _stream_agent_events(
                 ),
             },
         ) as root_span:
-            with tenant_context_scope(tenant_context):
-                async for event in runner.run_async(
-                    user_id=scoped_user_id,
-                    session_id=scoped_session_id,
-                    new_message=user_content,
-                    run_config=run_config,
-                ):
-                    content = getattr(event, "content", None)
-                    parts = getattr(content, "parts", None) or []
-
-                    text_chunks: list[str] = []
-                    has_tool_activity = False
-
-                    for part in parts:
-                        if getattr(part, "thought", False):
-                            continue
-                        part_text = getattr(part, "text", None)
-                        if isinstance(part_text, str) and part_text:
-                            text_chunks.append(part_text)
-
-                        fn_call = getattr(part, "function_call", None)
-                        fn_resp = getattr(part, "function_response", None)
-                        if fn_call is not None:
-                            has_tool_activity = True
-                            logger.info(
-                                "AGENT_TOOL_CALL | requestId=%s | author=%s | tool=%s | args=%s",
-                                request_id,
-                                getattr(event, "author", "unknown"),
-                                getattr(fn_call, "name", "unknown"),
-                                json.dumps(
-                                    getattr(fn_call, "args", {}) or {},
-                                    ensure_ascii=False,
-                                    default=str,
-                                )[:500],
-                            )
-                        if fn_resp is not None:
-                            has_tool_activity = True
-                            logger.info(
-                                "AGENT_TOOL_RESPONSE | requestId=%s | author=%s | tool=%s | response=%s",
-                                request_id,
-                                getattr(event, "author", "unknown"),
-                                getattr(fn_resp, "name", "unknown"),
-                                json.dumps(
-                                    getattr(fn_resp, "response", {}) or {},
-                                    ensure_ascii=False,
-                                    default=str,
-                                )[:700],
-                            )
-
-                    if has_tool_activity and last_status != ChatStatus.SEARCHING:
-                        last_status = ChatStatus.SEARCHING
-                        yield _status_frame(request_id, ChatStatus.SEARCHING)
-
-                    if text_chunks:
-                        # Internal draft only — never streamed to Mobile before commit.
-                        draft_response = "".join(text_chunks)
-                        if last_status != ChatStatus.GENERATING:
-                            last_status = ChatStatus.GENERATING
-                            yield _status_frame(request_id, ChatStatus.GENERATING)
-
-            a2ui_service = get_generative_ui_service()
-            blocks, _ = a2ui_service.compile_and_remember(
-                draft_response,
-                enabled=True,
+            invocation = PresentationInvocationContext(
                 tenant_id=tenant_context.tenant_id,
                 user_id=tenant_context.user_id,
                 session_id=scoped_session_id,
-                text_requested=any(
-                    word in user_text_preview.casefold()
-                    for word in ("markdown", "văn bản", "không dùng ui")
-                ),
+                invocation_id=request_id,
+                a2ui_enabled=a2ui_enabled,
+                capabilities=capabilities,
+                preference=presentation_preference,
             )
+            async with presentation_invocation_scope(invocation):
+                with tenant_context_scope(tenant_context):
+                    async for event in runner.run_async(
+                        user_id=scoped_user_id,
+                        session_id=scoped_session_id,
+                        new_message=user_content,
+                        run_config=run_config,
+                    ):
+                        content = getattr(event, "content", None)
+                        parts = getattr(content, "parts", None) or []
+                        text_chunks: list[str] = []
+                        has_tool_activity = False
+                        for part in parts:
+                            if getattr(part, "thought", False):
+                                continue
+                            part_text = getattr(part, "text", None)
+                            if isinstance(part_text, str) and part_text:
+                                text_chunks.append(part_text)
+                            fn_call = getattr(part, "function_call", None)
+                            fn_resp = getattr(part, "function_response", None)
+                            if fn_call is not None:
+                                has_tool_activity = True
+                                logger.info(
+                                    "AGENT_TOOL_CALL | requestId=%s | author=%s | tool=%s | args=%s",
+                                    request_id,
+                                    getattr(event, "author", "unknown"),
+                                    getattr(fn_call, "name", "unknown"),
+                                    json.dumps(
+                                        getattr(fn_call, "args", {}) or {},
+                                        ensure_ascii=False,
+                                        default=str,
+                                    )[:500],
+                                )
+                            if fn_resp is not None:
+                                has_tool_activity = True
+                                logger.info(
+                                    "AGENT_TOOL_RESPONSE | requestId=%s | author=%s | tool=%s | response=%s",
+                                    request_id,
+                                    getattr(event, "author", "unknown"),
+                                    getattr(fn_resp, "name", "unknown"),
+                                    json.dumps(
+                                        getattr(fn_resp, "response", {}) or {},
+                                        ensure_ascii=False,
+                                        default=str,
+                                    )[:700],
+                                )
+                        if has_tool_activity and last_status != ChatStatus.SEARCHING:
+                            last_status = ChatStatus.SEARCHING
+                            yield _status_frame(request_id, ChatStatus.SEARCHING)
+                        if text_chunks:
+                            draft_response = "".join(text_chunks)
+                            if last_status != ChatStatus.GENERATING:
+                                last_status = ChatStatus.GENERATING
+                                yield _status_frame(request_id, ChatStatus.GENERATING)
+
+                blocks, _ = await a2ui_service.assemble_response(
+                    draft_response,
+                    enabled=a2ui_enabled,
+                    tenant_id=tenant_context.tenant_id,
+                    user_id=tenant_context.user_id,
+                    session_id=scoped_session_id,
+                    text_requested=presentation_preference == "TEXT_ONLY",
+                )
             markdown_text = (
                 "\n\n".join(
-                    b["text"] for b in blocks if b.get("type") == "markdown" and b.get("text")
+                    b["text"]
+                    for b in blocks
+                    if b.get("type") == "markdown" and b.get("text")
                 ).strip()
                 or draft_response
             )
@@ -540,34 +574,39 @@ async def chat_non_streaming(
         conversation_id=request.conversation_id or session_id,
         input_data={"message": request.message, "a2ui_enabled": enabled},
     ) as root_span:
-        raw, scoped_session_id = await _run_agent_once(
-            runner=get_agent_runner(),
-            tenant_context=tenant_context,
-            session_id=session_id,
-            user_content=_build_user_content(request.message, []),
-            a2ui_enabled=enabled,
-        )
-        completed_session = await get_agent_runner().session_service.get_session(
-            app_name=get_agent_runner().app_name,
-            user_id=f"{tenant_context.tenant_id}:{tenant_context.user_id}",
-            session_id=scoped_session_id,
-        )
-        blocks, fallback = service.compile_and_remember(
-            raw,
-            enabled=enabled,
+        scoped_user_id, scoped_session_id = _scoped_ids(tenant_context, session_id)
+        invocation = PresentationInvocationContext(
             tenant_id=tenant_context.tenant_id,
             user_id=tenant_context.user_id,
             session_id=scoped_session_id,
-            custom_ui_requested=bool(
-                completed_session
-                and completed_session.state.get("a2ui:presentation_mode")
-                == "GENERATIVE_UI"
-            ),
-            text_requested=any(
-                word in request.message.casefold()
-                for word in ("markdown", "văn bản", "không dùng ui")
-            ),
+            invocation_id=request_id,
+            a2ui_enabled=enabled,
+            capabilities=request.capabilities,
+            preference=request.presentation_preference,
         )
+        async with presentation_invocation_scope(invocation):
+            raw, scoped_session_id = await _run_agent_once(
+                runner=get_agent_runner(),
+                tenant_context=tenant_context,
+                session_id=session_id,
+                user_content=_build_user_content(request.message, []),
+                a2ui_enabled=enabled,
+                presentation_preference=request.presentation_preference,
+                capabilities=request.capabilities,
+            )
+            completed_session = await get_agent_runner().session_service.get_session(
+                app_name=get_agent_runner().app_name,
+                user_id=scoped_user_id,
+                session_id=scoped_session_id,
+            )
+            blocks, fallback = await service.assemble_response(
+                raw,
+                enabled=enabled,
+                tenant_id=tenant_context.tenant_id,
+                user_id=tenant_context.user_id,
+                session_id=scoped_session_id,
+                text_requested=request.presentation_preference == "TEXT_ONLY",
+            )
         surfaces = [
             message["createSurface"]["surfaceId"]
             for block in blocks
@@ -650,20 +689,30 @@ async def handle_a2ui_action(
         if cached is not None:
             set_span_output(root_span, {"cache_hit": True})
             return A2uiChatResponse.model_validate(cached)
-        raw, _ = await _run_agent_once(
-            runner=get_agent_runner(),
-            tenant_context=tenant_context,
-            session_id=scoped_session_id,
-            user_content=_build_user_content(structured_message, []),
-            a2ui_enabled=True,
-        )
-        blocks, fallback = service.compile_and_remember(
-            raw,
-            enabled=True,
+        invocation = PresentationInvocationContext(
             tenant_id=tenant_context.tenant_id,
             user_id=tenant_context.user_id,
             session_id=scoped_session_id,
+            invocation_id=request_id,
+            a2ui_enabled=True,
+            capabilities=request.capabilities,
         )
+        async with presentation_invocation_scope(invocation):
+            raw, _ = await _run_agent_once(
+                runner=get_agent_runner(),
+                tenant_context=tenant_context,
+                session_id=scoped_session_id,
+                user_content=_build_user_content(structured_message, []),
+                a2ui_enabled=True,
+                capabilities=request.capabilities,
+            )
+            blocks, fallback = await service.assemble_response(
+                raw,
+                enabled=True,
+                tenant_id=tenant_context.tenant_id,
+                user_id=tenant_context.user_id,
+                session_id=scoped_session_id,
+            )
         manifest = service.manifest
         response = A2uiChatResponse(
             messageId=f"msg_{uuid4().hex}",
@@ -713,6 +762,8 @@ async def stream_agent_chat(
             session_id=session_id,
             user_content=user_content,
             stream_tokens=request.stream_tokens,
+            capabilities=request.capabilities,
+            presentation_preference=request.presentation_preference,
         ),
         media_type="text/event-stream",
         headers=_SSE_HEADERS,
@@ -727,6 +778,10 @@ async def stream_agent_chat_with_upload(
     message: Annotated[str, Form()] = "",
     session_id: Annotated[str | None, Form()] = None,
     stream_tokens: Annotated[bool, Form()] = True,
+    capabilities_json: Annotated[str | None, Form(alias="capabilities")] = None,
+    presentation_preference: Annotated[
+        Literal["AUTO", "TEXT_ONLY", "UI_ALLOWED"], Form(alias="presentationPreference")
+    ] = "AUTO",
     files: Annotated[list[UploadFile] | None, File()] = None,
 ) -> StreamingResponse:
     """Chat với ADK Agent qua SSE kèm upload file trực tiếp (multipart/form-data)."""
@@ -740,6 +795,17 @@ async def stream_agent_chat_with_upload(
 
     user_content = _build_user_content(message, resolved_attachments)
     runner = get_agent_runner()
+    try:
+        capabilities = (
+            ClientCapabilities.model_validate_json(capabilities_json)
+            if capabilities_json
+            else ClientCapabilities()
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Invalid A2UI capabilities payload",
+        ) from exc
 
     return StreamingResponse(
         _stream_agent_events(
@@ -748,6 +814,8 @@ async def stream_agent_chat_with_upload(
             session_id=resolved_session_id,
             user_content=user_content,
             stream_tokens=stream_tokens,
+            capabilities=capabilities,
+            presentation_preference=presentation_preference,
         ),
         media_type="text/event-stream",
         headers=_SSE_HEADERS,

@@ -16,6 +16,9 @@ class ClientCapabilities(BaseModel):
     supported_catalog_ids: list[str] = Field(
         default_factory=list, alias="supportedCatalogIds"
     )
+    supported_component_types: list[str] = Field(
+        default_factory=list, alias="supportedComponentTypes"
+    )
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -23,10 +26,17 @@ class ClientCapabilities(BaseModel):
 class A2uiChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=32_000)
     session_id: str | None = Field(default=None, alias="sessionId", max_length=200)
-    conversation_id: str | None = Field(default=None, alias="conversationId", max_length=200)
+    conversation_id: str | None = Field(
+        default=None, alias="conversationId", max_length=200
+    )
     request_id: str | None = Field(default=None, alias="requestId", max_length=200)
-    client_message_id: str | None = Field(default=None, alias="clientMessageId", max_length=200)
+    client_message_id: str | None = Field(
+        default=None, alias="clientMessageId", max_length=200
+    )
     capabilities: ClientCapabilities = Field(default_factory=ClientCapabilities)
+    presentation_preference: Literal["AUTO", "TEXT_ONLY", "UI_ALLOWED"] = Field(
+        default="AUTO", alias="presentationPreference"
+    )
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -73,7 +83,9 @@ class A2uiActionRequest(BaseModel):
     version: Literal["1.0"] = "1.0"
     action: RendererAction
     session_id: str = Field(alias="sessionId", min_length=1, max_length=200)
-    conversation_id: str | None = Field(default=None, alias="conversationId", max_length=200)
+    conversation_id: str | None = Field(
+        default=None, alias="conversationId", max_length=200
+    )
     event_id: str = Field(alias="eventId", min_length=1, max_length=200)
     capabilities: ClientCapabilities = Field(default_factory=ClientCapabilities)
 

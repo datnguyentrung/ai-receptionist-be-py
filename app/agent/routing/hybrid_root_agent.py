@@ -1,21 +1,31 @@
 """Hybrid Root: Multi-label CLEF first, structured LLM fallback, and parallel execution."""
 
 import asyncio
+import hashlib
 import logging
-import time
 import os
 import sys
-import hashlib
-from pathlib import Path
-from importlib.metadata import version
+import time
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
+from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
 
 from google.adk.agents import BaseAgent, InvocationContext, RunConfig
 from google.adk.events import Event, EventActions
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
+from app.agent.orchestration.execution_budget import (
+    BudgetLimits,
+    ExecutionBudget,
+    current_execution_budget,
+)
+from app.agent.orchestration.response_composer import (
+    ComposerInput,
+    DomainBranchResult,
+    UnifiedResponseComposer,
+)
 from app.agent.routing.criteria_registry import AGENTS
 from app.agent.routing.execution_plan import AgentOutcome, ExecutionPlan, execute_plan
 from app.agent.routing.multi_label_clef import infer_scores
@@ -23,19 +33,14 @@ from app.agent.routing.multi_label_fallback import route_with_llm_fallback
 from app.agent.routing.multi_label_policy import Thresholds, select_routes
 from app.agent.routing.multi_label_schema import MultiRoutingResult
 from app.agent.routing.response_aggregator import aggregate_outcomes
+from app.agent.routing.response_synthesizer import synthesize_parallel_response
 from app.core.config import settings
 from app.core.observability import observe_span, set_span_output
 from app.core.tenant_context import get_current_tenant_context
+from app.generative_ui.action_registry import action_registry
+from app.generative_ui.invocation_context import current_presentation_invocation
+from app.generative_ui.presentation_policy import evaluate_presentation_eligibility
 from app.utils.ingestion_logger import write_raw_trace
-from app.agent.orchestration.execution_budget import (
-    BudgetLimits,
-    ExecutionBudget,
-    current_execution_budget,
-)
-from app.generative_ui.presentation_policy import (
-    decide_presentation_mode,
-    requests_generative_ui,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -99,7 +104,7 @@ def _extract_event_text(event: Event) -> str:
     if not event.content or not event.content.parts:
         return ""
     return " ".join(
-        part.text for part in event.content.parts if getattr(part, "text", None)
+        str(part.text) for part in event.content.parts if getattr(part, "text", None)
     ).strip()
 
 
@@ -303,7 +308,14 @@ class HybridRootAgent(BaseAgent):
         )
         token = current_execution_budget.set(budget)
         budget.invocation_id = ctx.invocation_id
+        await budget.reserve("final_response", calls=1)
         try:
+            def _pkg_version(pkg_name: str) -> str:
+                try:
+                    return version(pkg_name)
+                except PackageNotFoundError:
+                    return "not-installed"
+
             runtime = {
                 "pid": os.getpid(),
                 "python": sys.executable,
@@ -313,7 +325,7 @@ class HybridRootAgent(BaseAgent):
                     Path(__file__).read_bytes()
                 ).hexdigest(),
                 "versions": {
-                    name: version(name)
+                    name: _pkg_version(name)
                     for name in (
                         "google-adk",
                         "langfuse",
@@ -383,19 +395,6 @@ class HybridRootAgent(BaseAgent):
 
         routing_result, rejected = await self._route_request(message, history)
 
-        presentation = decide_presentation_mode(
-            a2ui_enabled=bool(ctx.session.state.get("a2ui:enabled")),
-            generative_mode_enabled=settings.A2UI_GENERATIVE_MODE_ENABLED,
-            custom_ui_requested=requests_generative_ui(message),
-        )
-        yield Event(
-            author=self.name,
-            invocation_id=ctx.invocation_id,
-            actions=EventActions(
-                state_delta={"a2ui:presentation_mode": presentation.mode.value}
-            ),
-        )
-
         execution_mode = (
             "NONE"
             if not routing_result.targets
@@ -444,9 +443,84 @@ class HybridRootAgent(BaseAgent):
             target_agent = self._resolve_target_agent(target_name)
             if target_agent is None:
                 raise RuntimeError(f"Routing target not found: {target_name}")
+            invocation = current_presentation_invocation()
+            collected_text: list[str] = []
+            buffered_text_events: list[Event] = []
             async with aclosing(target_agent.run_async(ctx)) as events:
                 async for event in events:
-                    yield event
+                    text = _extract_event_text(event)
+                    has_tool_parts = bool(
+                        event.content
+                        and any(
+                            getattr(p, "function_call", None) is not None
+                            or getattr(p, "function_response", None) is not None
+                            for p in (event.content.parts or [])
+                        )
+                    )
+                    if text and event.author != "user":
+                        collected_text.append(text)
+                    if (
+                        invocation is not None
+                        and invocation.a2ui_enabled
+                        and invocation.preference != "TEXT_ONLY"
+                        and text
+                        and not has_tool_parts
+                        and event.author != "user"
+                    ):
+                        buffered_text_events.append(event)
+                    else:
+                        yield event
+
+            if invocation is not None and invocation.a2ui_enabled and invocation.preference != "TEXT_ONLY":
+                datasets = invocation.dataset_registry.list_available_datasets()
+                if datasets:
+                    budget = current_execution_budget.get()
+                    eligibility = evaluate_presentation_eligibility(
+                        a2ui_enabled=invocation.a2ui_enabled,
+                        preference=invocation.preference,
+                        client_capabilities=invocation.capabilities,
+                        available_dataset_refs=[d["datasetRef"] for d in datasets],
+                        available_action_refs=list(action_registry.action_ids()),
+                    )
+                    composer = UnifiedResponseComposer()
+                    composer_result = await composer.compose(
+                        ComposerInput(
+                            userMessage=message,
+                            conversationContext=history,
+                            domainResults=[
+                                DomainBranchResult(
+                                    agentId=target_name,
+                                    status="SUCCESS",
+                                    content="\n".join(collected_text).strip(),
+                                )
+                            ],
+                            datasets=datasets,
+                            presentationEligibility=eligibility,
+                        ),
+                        budget=budget,
+                        deadline=budget.request_deadline if budget else None,
+                    )
+                    invocation.composer_state = composer_result
+                    if composer_result.full_text_answer:
+                        yield Event(
+                            author=self.name,
+                            invocation_id=ctx.invocation_id,
+                            content=types.Content(
+                                role="model",
+                                parts=[types.Part(text=composer_result.full_text_answer)],
+                            ),
+                        )
+                    return
+
+                budget = current_execution_budget.get()
+                if budget is not None:
+                    await budget.release_reservation("final_response")
+                for ev in buffered_text_events:
+                    yield ev
+            else:
+                budget = current_execution_budget.get()
+                if budget is not None:
+                    await budget.release_reservation("final_response")
             return
 
         # Multi-agent execution with dependency-aware parallel scheduler.
@@ -500,6 +574,12 @@ class HybridRootAgent(BaseAgent):
             )
 
         aggregated = aggregate_outcomes(outcomes, wall_clock_ms=wall_ms)
+        synthesized_content = await synthesize_parallel_response(
+            user_message=message,
+            outcomes=outcomes,
+            fallback=aggregated.content,
+            conversation_context=history,
+        )
         write_raw_trace(
             "📦 [PARALLEL AGGREGATION]",
             {
@@ -514,6 +594,6 @@ class HybridRootAgent(BaseAgent):
             invocation_id=ctx.invocation_id,
             content=types.Content(
                 role="model",
-                parts=[types.Part(text=aggregated.content)],
+                parts=[types.Part(text=synthesized_content)],
             ),
         )

@@ -73,6 +73,17 @@ def validate_a2ui_messages(messages: list[dict[str, Any]]) -> None:
             raise A2uiValidationFailure("Duplicate component id")
         if "root" not in by_id:
             raise A2uiValidationFailure("Surface has no root component")
+        unknown_types = sorted(
+            {
+                str(item.get("component"))
+                for item in components
+                if str(item.get("component")) not in loaded.document["components"]
+            }
+        )
+        if unknown_types:
+            raise A2uiValidationFailure(
+                f"Unsupported component types: {', '.join(unknown_types)}"
+            )
 
         visiting: set[str] = set()
         visited: set[str] = set()
@@ -107,7 +118,9 @@ def validate_a2ui_messages(messages: list[dict[str, Any]]) -> None:
 def declared_action(
     components: list[dict[str, Any]], component_id: str, action_name: str
 ) -> bool:
-    component = next((item for item in components if item.get("id") == component_id), None)
+    component = next(
+        (item for item in components if item.get("id") == component_id), None
+    )
     if component is None:
         return False
 

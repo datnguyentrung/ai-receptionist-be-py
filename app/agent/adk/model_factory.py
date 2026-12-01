@@ -6,18 +6,20 @@ from google.genai.types import HttpRetryOptions
 from app.core.config import settings
 
 
-def create_model() -> Gemini:
-    """Khởi tạo model Gemini với cấu hình chung."""
+def create_model(*, model_name: str | None = None) -> Gemini:
+    """Khởi tạo model Gemini với cấu hình chung.
+
+    Ghi chú kiến trúc: `attempts=1` ngăn SDK thực hiện HTTP retry ngầm vượt qua
+    `ExecutionBudget`. Mọi retry 429 đều đi qua `ADKDetailedLoggerPlugin.on_model_error_callback`
+    hoặc caller có kiểm soát budget rõ ràng.
+    """
     return Gemini(
-        model=settings.GOOGLE_ADK_HIGH_MODEL,
+        model=model_name or settings.GOOGLE_ADK_HIGH_MODEL,
         client_kwargs={
             "api_key": settings.GEMINI_API_KEY,
         },
         retry_options=HttpRetryOptions(
-            attempts=5,
-            initial_delay=3.0,
-            max_delay=30.0,
-            http_status_codes=[429, 503],
+            attempts=1,
         ),
     )
 
