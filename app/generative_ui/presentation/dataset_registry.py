@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import json
+import re
 from datetime import date, datetime
 from decimal import Decimal
-import re
 from typing import Any
 from uuid import uuid4
 
@@ -191,7 +192,7 @@ def profile_dataset_fields(
     sample = records[:max_scan_rows]
     seen_keys: list[str] = []
     for row in sample:
-        for key in row.keys():
+        for key in row:
             if key not in seen_keys:
                 seen_keys.append(key)
 
@@ -333,11 +334,13 @@ class DatasetRegistry:
         dataset_ref: str,
         *,
         max_preview_rows: int = 20,
+        max_preview_bytes: int = 24_000,
     ) -> dict[str, Any]:
         """Project a safe, model-visible summary of one dataset."""
         dataset = self.resolve(dataset_ref)
         allowed_paths = dataset.displayable_field_paths()
         projected_rows: list[dict[str, Any]] = []
+        preview_bytes = 0
         for row in dataset.records[:max_preview_rows]:
             projected_row = {
                 path: row.get(path)
@@ -345,9 +348,15 @@ class DatasetRegistry:
                 if path in row and row.get(path) is not None
             }
             if projected_row:
+                encoded_size = len(
+                    json.dumps(projected_row, ensure_ascii=False, default=str).encode()
+                )
+                if projected_rows and preview_bytes + encoded_size > max_preview_bytes:
+                    break
                 projected_rows.append(projected_row)
+                preview_bytes += encoded_size
         sample_truncated = dataset.truncated or (
-            len(dataset.records) > max_preview_rows
+            len(dataset.records) > len(projected_rows)
         )
         return {
             "datasetRef": dataset.dataset_id,

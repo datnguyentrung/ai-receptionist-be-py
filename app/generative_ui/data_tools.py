@@ -2,24 +2,59 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from google.adk.tools import FunctionTool, ToolContext
+from pydantic import BaseModel, ConfigDict, Field
 
-from app.agent.orchestration.context_optimizer import project_tool_result
+from app.agent.orchestration.execution_budget import current_execution_budget
 from app.generative_ui.invocation_context import current_presentation_invocation
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class FieldHint:
+    label: str | None = None
+    semantic_type: str | None = None
+    formatter: str | None = None
+    answer_priority: int = 0
 
 
 @dataclass(frozen=True, slots=True)
 class DataToolSpec:
     entity_type: str
     presentation_exportable: bool = True
+    max_preview_rows: int = 20
+    max_preview_bytes: int = 24_000
+    field_hints: dict[str, FieldHint] = field(default_factory=dict)
+
+
+class ToolDataView(BaseModel):
+    """Bounded, safe business records visible to the domain model."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    data_ref: str = Field(alias="dataRef")
+    source_tool: str = Field(alias="sourceTool")
+    entity_type: str = Field(alias="entityType")
+    total_count: int = Field(alias="totalCount")
+    truncated: bool = False
+    fields: list[dict[str, Any]] = Field(default_factory=list)
+    records: list[dict[str, Any]] = Field(default_factory=list)
+    field_hints: dict[str, dict[str, Any]] = Field(
+        default_factory=dict, alias="fieldHints"
+    )
+    reused: bool = False
+    no_new_evidence: bool = Field(default=False, alias="noNewEvidence")
+    message: str | None = None
 
 
 class CapturedDataTool(FunctionTool):
-    """Store the full result and expose only a compact descriptor to the model."""
+    """Store full data while exposing a bounded trusted projection to the model."""
 
     def __init__(self, func: Callable[..., Any], spec: DataToolSpec | None = None):
         super().__init__(func)
@@ -41,7 +76,7 @@ class CapturedDataTool(FunctionTool):
             tool_context.state.get("adaptive:branch_scope")
             or getattr(tool_context, "agent_name", "single")
         )
-        descriptor = await invocation.register_data(
+        descriptor, reused, fingerprint = await invocation.register_data_result(
             source_tool=self.name,
             entity_type=self.data_spec.entity_type,
             branch_id=branch_id,
@@ -55,16 +90,79 @@ class CapturedDataTool(FunctionTool):
         if descriptor.data_ref not in refs:
             refs.append(descriptor.data_ref)
         tool_context.state["presentation:data_refs"] = refs
-        return descriptor.model_dump(by_alias=True, exclude_none=True)
+        description = invocation.dataset_registry.describe(
+            descriptor.data_ref,
+            max_preview_rows=self.data_spec.max_preview_rows,
+            max_preview_bytes=self.data_spec.max_preview_bytes,
+        )
+        budget = current_execution_budget.get()
+        progressed = True
+        if budget is not None:
+            progressed = await budget.record_tool_result_fingerprint(
+                agent_id=str(
+                    getattr(tool_context, "agent_name", None) or branch_id
+                ),
+                tool_name=self.name,
+                fingerprint=fingerprint,
+            )
+        no_new_evidence = reused or not progressed
+        hints = {
+            path: {
+                key: value
+                for key, value in {
+                    "label": hint.label,
+                    "semanticType": hint.semantic_type,
+                    "formatter": hint.formatter,
+                    "answerPriority": hint.answer_priority,
+                }.items()
+                if value is not None
+            }
+            for path, hint in self.data_spec.field_hints.items()
+        }
+        view = ToolDataView(
+            dataRef=description["datasetRef"],
+            sourceTool=self.name,
+            entityType=description["entityType"],
+            totalCount=description["totalCount"],
+            truncated=description["truncated"],
+            fields=description["fields"],
+            records=description["records"],
+            fieldHints=hints,
+            reused=reused,
+            noNewEvidence=no_new_evidence,
+            message=(
+                "Không có dữ liệu mới; hãy trả lời từ records đã có và không gọi lại công cụ này."
+                if no_new_evidence
+                else "Dữ liệu tin cậy đã sẵn sàng trong records; hãy trả lời trực tiếp từ các giá trị này."
+            ),
+        )
+        logger.info(
+            "CAPTURED_TOOL_DATA | tool=%s | dataset=%s | fingerprint=%s | records=%s | reused=%s | truncated=%s",
+            self.name,
+            descriptor.data_ref,
+            fingerprint[:12],
+            len(view.records),
+            no_new_evidence,
+            view.truncated,
+        )
+        return view.model_dump(by_alias=True, exclude_none=True)
 
 
-def capture_data_tool(tool: Any) -> Any:
+def capture_data_tool(tool: Any, spec: DataToolSpec | None = None) -> Any:
     if isinstance(tool, CapturedDataTool) or not callable(tool):
         return tool
     return CapturedDataTool(
         tool,
-        DataToolSpec(entity_type=getattr(tool, "__name__", "BUSINESS_DATA").upper()),
+        spec
+        or getattr(tool, "__data_tool_spec__", None)
+        or DataToolSpec(entity_type=getattr(tool, "__name__", "BUSINESS_DATA").upper()),
     )
 
 
-__all__ = ["CapturedDataTool", "DataToolSpec", "capture_data_tool"]
+__all__ = [
+    "CapturedDataTool",
+    "DataToolSpec",
+    "FieldHint",
+    "ToolDataView",
+    "capture_data_tool",
+]

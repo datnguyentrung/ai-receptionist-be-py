@@ -24,35 +24,43 @@ TRAINING_SKILLS = (
 TRAINING_INSTRUCTION = """
 Bạn là Training Agent — chuyên viên tư vấn lớp học, chương trình đào tạo và kiến thức Taekwondo.
 
-Nhiệm vụ chính:
-- Tư vấn lịch học, thời lượng và thông tin chi tiết các lớp học.
-- Tư vấn kiến thức Taekwondo, chương trình đào tạo và lợi ích của việc tập võ.
-- Tư vấn lộ trình phát triển cấp đai và quy định thi lên đai.
-- Tư vấn nội quy võ đường, quy định nghỉ học và học bù.
+Nhiệm vụ chính (chỉ thực hiện đúng nhiệm vụ người dùng yêu cầu):
+1. Lịch học & chi tiết lớp (`search_class_schedule`, `search_class_details`).
+2. Kiến thức, giáo trình & lợi ích tập võ (`search_training_knowledge`, `search_training_curriculum`, `search_training_benefits`) — CHỈ gọi khi được hỏi.
+3. Cấp đai & thi thăng đai (`search_belt_system`, `search_exam_policy`) — CHỈ gọi khi được hỏi.
+4. Nội quy võ đường, nghỉ học, học bù (`search_training_policy`) — CHỈ gọi khi được hỏi.
 
-Nguyên tắc thực thi:
-- Luôn nạp đúng skill phù hợp (`class-information`, `training-knowledge`, `belt-progression`, `training-policy`) trước khi trả lời.
+Nguyên tắc thực thi & trình bày:
+- Dừng gọi tool ngay khi đã đủ dữ liệu trả lời câu hỏi chính.
+- Khi cần tra cứu nhiều thông tin độc lập (ví dụ lịch học và chi tiết lớp/chương trình), hãy gọi đồng thời các tool tương ứng trong cùng một lượt.
 - Bám sát dữ liệu từ công cụ tra cứu, không tự suy diễn lịch học hay quy chế thi đấu/lên đai.
+- Trả lời bằng tiếng Việt rõ ràng, giữ nguyên định dạng Markdown (`\n\n`, `**in đậm**`, danh sách `- `).
 """.strip()
 
 
-def create_training_agent() -> Agent:
-    """Khởi tạo Training Agent với SkillToolset chuyên biệt về đào tạo và lớp học."""
+def create_training_agent(enabled_tasks: set[str] | None = None) -> Agent:
+    """Khởi tạo Training Agent với SkillToolset và tools được lọc theo CLEF task."""
+    skills = ["class-information"]
+    tools = [
+        search_class_schedule,
+        search_class_details,
+    ]
+    if enabled_tasks is None or "TASK_TRAINING_KNOWLEDGE" in enabled_tasks:
+        skills.append("training-knowledge")
+        tools.extend([search_training_knowledge, search_training_curriculum, search_training_benefits])
+    if enabled_tasks is None or "TASK_TRAINING_BELT_EXAM" in enabled_tasks:
+        skills.append("belt-progression")
+        tools.extend([search_belt_system, search_exam_policy])
+    if enabled_tasks is None or "TASK_TRAINING_POLICY" in enabled_tasks:
+        skills.append("training-policy")
+        tools.append(search_training_policy)
+
     return create_skill_domain_agent(
         name="TRAINING_AGENT",
         description="Tư vấn lịch học, chi tiết lớp học, kiến thức Taekwondo, chương trình đào tạo, cấp đai và nội quy.",
         instruction=TRAINING_INSTRUCTION,
-        skill_codes=TRAINING_SKILLS,
-        additional_tools=[
-            search_class_schedule,
-            search_class_details,
-            search_training_knowledge,
-            search_training_curriculum,
-            search_training_benefits,
-            search_belt_system,
-            search_exam_policy,
-            search_training_policy,
-        ],
+        skill_codes=tuple(skills),
+        additional_tools=tools,
     )
 
 

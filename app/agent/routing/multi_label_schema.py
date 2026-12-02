@@ -11,6 +11,7 @@ class ClefScores(BaseModel):
     scores: dict[str, float]
     meaningful: float = Field(ge=0, le=1, allow_inf_nan=False, strict=True)
     clarification_score: float = Field(ge=0, le=1, allow_inf_nan=False, strict=True)
+    task_scores: dict[str, float] = Field(default_factory=dict)
 
     @field_validator("scores", mode="before")
     @classmethod
@@ -27,6 +28,7 @@ class MultiRoutingResult(BaseModel):
     targets: list[str] = Field(default_factory=list)
     primary_target: str | None = None
     scores: dict[str, float] | None = None
+    task_scores: dict[str, float] = Field(default_factory=dict)
     meaningful: float | None = None
     clarification_score: float | None = None
     routing_mode: Literal["SINGLE", "MULTI", "CLARIFICATION", "NO_ROUTE"]

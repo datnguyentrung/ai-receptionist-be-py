@@ -21,33 +21,42 @@ TUITION_SKILLS = (
 TUITION_INSTRUCTION = """
 Bạn là Tuition Agent — chuyên viên tư vấn học phí, ưu đãi và phương thức thanh toán của trung tâm Taekwondo.
 
-Nhiệm vụ chính:
-- Tư vấn chính sách học phí, các gói học phí và chi phí võ phục, dụng cụ.
-- Tư vấn chương trình ưu đãi, khuyến mãi và tính toán học phí dự kiến.
-- Tư vấn phương thức và quy định đóng học phí.
+Nhiệm vụ chính (chỉ thực hiện đúng nhiệm vụ người dùng yêu cầu):
+1. Tư vấn học phí & gói học (`search_tuition_policy`, `search_tuition_packages`):
+   - Trả lời mức học phí, các gói tập hiện có.
+2. Tư vấn phụ phí, ưu đãi & tính học phí (`search_additional_fees`, `search_discount_policy`, `calculate_tuition`):
+   - CHỈ gọi khi người dùng hỏi về võ phục/dụng cụ, ưu đãi/giảm giá hoặc nhờ tính tổng chi phí.
+3. Tư vấn thanh toán (`search_payment_policy`):
+   - CHỈ gọi khi người dùng hỏi cách thức/quy định đóng học phí.
 
-Nguyên tắc thực thi:
-- Luôn nạp đúng skill phù hợp (`tuition-consultation`, `discount-consultation`, `payment-consultation`) trước khi tư vấn.
+Nguyên tắc thực thi & trình bày:
+- Dừng gọi tool ngay khi đã đủ dữ liệu trả lời câu hỏi chính.
+- Khi cần tra cứu nhiều thông tin độc lập (ví dụ học phí và ưu đãi/phụ phí), hãy gọi đồng thời các tool tương ứng trong cùng một lượt.
 - Không tự tính nhẩm hoặc tự bịa mức giá, ưu đãi hay số tài khoản thanh toán; luôn gọi công cụ tương ứng.
-- Trình bày chi phí minh bạch, tách bạch học phí và chi phí dụng cụ.
+- Trình bày chi phí minh bạch, tách bạch học phí và chi phí dụng cụ; giữ nguyên định dạng Markdown (`\n\n`, `**in đậm**`, danh sách `- `).
 """.strip()
 
 
-def create_tuition_agent() -> Agent:
-    """Khởi tạo Tuition Agent với SkillToolset chuyên biệt về học phí và ưu đãi."""
+def create_tuition_agent(enabled_tasks: set[str] | None = None) -> Agent:
+    """Khởi tạo Tuition Agent với SkillToolset và tools được lọc theo CLEF task."""
+    skills = ["tuition-consultation"]
+    tools = [
+        search_tuition_policy,
+        search_tuition_packages,
+    ]
+    if enabled_tasks is None or "TASK_TUITION_FEES_DISCOUNT" in enabled_tasks:
+        skills.append("discount-consultation")
+        tools.extend([search_additional_fees, search_discount_policy, calculate_tuition])
+    if enabled_tasks is None or "TASK_TUITION_PAYMENT" in enabled_tasks:
+        skills.append("payment-consultation")
+        tools.append(search_payment_policy)
+
     return create_skill_domain_agent(
         name="TUITION_AGENT",
         description="Tư vấn học phí, gói học, chi phí võ phục/dụng cụ, ưu đãi, tính học phí và thanh toán.",
         instruction=TUITION_INSTRUCTION,
-        skill_codes=TUITION_SKILLS,
-        additional_tools=[
-            search_tuition_policy,
-            search_tuition_packages,
-            search_additional_fees,
-            search_discount_policy,
-            calculate_tuition,
-            search_payment_policy,
-        ],
+        skill_codes=tuple(skills),
+        additional_tools=tools,
     )
 
 

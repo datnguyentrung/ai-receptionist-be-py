@@ -1,26 +1,35 @@
 """Các công cụ tra cứu thông tin trung tâm cho Center Info Agent và Chatchit Agent."""
 
 import asyncio
-from typing import Any
 import re
+from typing import Any
 
 from app.agent.orchestration.intent_entity_resolver import (
     normalize_vi,
     resolve_entities,
 )
-from app.core.observability import observe_span
-from app.core.tenant_context import require_tenant_context
-
 from app.agent.tools.graphrag_tools import retrieve_scope_knowledge
 from app.agent.tools.java_catalog_tools import (
+    CatalogCollectionSpec,
+    FunctionCatalogReader,
     JavaCatalogError,
     filter_by_query,
     get_resource,
     list_resource,
+    resolve_collection,
     tool_error,
     tool_result,
 )
+from app.core.observability import observe_span
+from app.core.tenant_context import require_tenant_context
 from app.services.ontology.seeds.layer2_core import TOOL_SCOPE_MAP
+
+_CONTACT_BRANCH_COLLECTION = CatalogCollectionSpec(
+    path="/branches",
+    id_field="branchId",
+    detail_path="/branches/{id}",
+    required_fields=frozenset({"branchId", "name", "address", "hotline"}),
+)
 
 
 async def search_center_knowledge(query: str) -> dict[str, Any]:
@@ -196,7 +205,11 @@ async def search_contact_information(query: str) -> dict[str, Any]:
         query or "kênh liên hệ email Zalo Facebook website",
         TOOL_SCOPE_MAP["search_contact_information"],
     )
-    java_task = list_resource("/branches")
+    java_task = resolve_collection(
+        _CONTACT_BRANCH_COLLECTION,
+        query,
+        reader=FunctionCatalogReader(list_resource, get_resource),
+    )
     graph_context, java_result = await asyncio.gather(
         graph_task, java_task, return_exceptions=True
     )
@@ -217,18 +230,10 @@ async def search_contact_information(query: str) -> dict[str, Any]:
         raise java_result
 
     try:
-        branches = filter_by_query(java_result, query)
-        details = await asyncio.gather(
-            *(
-                get_resource(f"/branches/{branch['branchId']}")
-                for branch in branches[:10]
-                if branch.get("branchId")
-            )
-        )
         return tool_result(
             query,
             {
-                "branches": details or branches,
+                "branches": java_result,
                 "graphKnowledge": graph_context,
             },
             "Kết hợp địa chỉ/hotline từ Java API và email, Zalo, Facebook, website từ GraphRAG.",

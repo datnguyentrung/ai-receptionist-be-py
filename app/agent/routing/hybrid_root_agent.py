@@ -127,14 +127,44 @@ class HybridRootAgent(BaseAgent):
                 return wrapped_agent
         return None
 
+    def _resolve_task_scoped_agent(
+        self, target_name: str, task_scores: dict[str, float] | None = None
+    ) -> BaseAgent | None:
+        """Trả về agent với skill/tool được lọc theo CLEF task_scores nếu có."""
+        if not task_scores:
+            return self._resolve_target_agent(target_name)
+        enabled_tasks = {k for k, v in task_scores.items() if v >= 0.5}
+        if target_name == "ADMISSION_AGENT":
+            from app.agent.domains.admission.agent import create_admission_agent
+
+            return create_admission_agent(enabled_tasks=enabled_tasks)
+        if target_name == "TUITION_AGENT":
+            from app.agent.domains.tuition.agent import create_tuition_agent
+
+            return create_tuition_agent(enabled_tasks=enabled_tasks)
+        if target_name == "TRAINING_AGENT":
+            from app.agent.domains.training.agent import create_training_agent
+
+            return create_training_agent(enabled_tasks=enabled_tasks)
+        if target_name == "CENTER_INFO_AGENT":
+            from app.agent.domains.center_info.agent import create_center_info_agent
+
+            return create_center_info_agent(enabled_tasks=enabled_tasks)
+        if target_name == "CHATCHIT_AGENT":
+            from app.agent.domains.chatchit.agent import create_chatchit_agent
+
+            return create_chatchit_agent(enabled_tasks=enabled_tasks)
+        return self._resolve_target_agent(target_name)
+
     async def _run_isolated_agent(
         self,
         ctx: InvocationContext,
         target_name: str,
         deps: dict[str, AgentOutcome],
+        task_scores: dict[str, float] | None = None,
     ) -> str:
         """Chạy một agent trong InvocationContext cô lập để tránh race condition trên session."""
-        target_agent = self._resolve_target_agent(target_name)
+        target_agent = self._resolve_task_scoped_agent(target_name, task_scores)
         if target_agent is None:
             raise RuntimeError(f"Routing target not found: {target_name}")
 
@@ -440,7 +470,9 @@ class HybridRootAgent(BaseAgent):
 
         if len(routing_result.targets) == 1:
             target_name = routing_result.targets[0]
-            target_agent = self._resolve_target_agent(target_name)
+            target_agent = self._resolve_task_scoped_agent(
+                target_name, routing_result.task_scores
+            )
             if target_agent is None:
                 raise RuntimeError(f"Routing target not found: {target_name}")
             invocation = current_presentation_invocation()
@@ -554,7 +586,9 @@ class HybridRootAgent(BaseAgent):
         with observe_span("agents.parallel_execution", as_type="chain") as exec_span:
             outcomes = await execute_plan(
                 plan,
-                lambda target, deps: self._run_isolated_agent(ctx, target, deps),
+                lambda target, deps: self._run_isolated_agent(
+                    ctx, target, deps, routing_result.task_scores
+                ),
             )
             wall_ms = (time.monotonic() - wall_start) * 1000
             set_span_output(

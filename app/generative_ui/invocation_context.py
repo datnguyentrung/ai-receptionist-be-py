@@ -87,12 +87,39 @@ class PresentationInvocationContext:
         compact_preview: Any,
         provenance: list[ProvenanceRef] | None = None,
     ) -> BusinessDataDescriptor:
-        fingerprint = _json_fingerprint(full_data)
+        descriptor, _, _ = await self.register_data_result(
+            source_tool=source_tool,
+            entity_type=entity_type,
+            branch_id=branch_id,
+            full_data=full_data,
+            compact_preview=compact_preview,
+            provenance=provenance,
+        )
+        return descriptor
+
+    async def register_data_result(
+        self,
+        *,
+        source_tool: str,
+        entity_type: str,
+        branch_id: str,
+        full_data: Any,
+        compact_preview: Any,
+        provenance: list[ProvenanceRef] | None = None,
+    ) -> tuple[BusinessDataDescriptor, bool, str]:
+        """Register trusted data and report whether canonical business records were reused."""
+        records = _records(full_data)
+        fingerprint = _json_fingerprint(
+            {
+                "sourceTool": source_tool,
+                "entityType": entity_type,
+                "records": records,
+            }
+        )
         async with self.lock:
             existing_ref = self.fingerprints.get(fingerprint)
             if existing_ref:
-                return self.data[existing_ref].descriptor
-            records = _records(full_data)
+                return self.data[existing_ref].descriptor, True, fingerprint
             dataset_index = len(self.data) + 1
             dataset_id = f"dataset_{dataset_index:02d}"
             while dataset_id in self.data:
@@ -131,7 +158,7 @@ class PresentationInvocationContext:
             )
             self.data[dataset_id] = entry
             self.fingerprints[fingerprint] = dataset_id
-            return descriptor
+            return descriptor, False, fingerprint
 
     async def resolve(self, data_refs: list[str]) -> list[DataRegistryEntry]:
         async with self.lock:

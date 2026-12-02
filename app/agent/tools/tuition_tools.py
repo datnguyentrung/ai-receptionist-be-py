@@ -5,15 +5,48 @@ from typing import Any
 
 from app.agent.tools.graphrag_tools import retrieve_scope_knowledge
 from app.agent.tools.java_catalog_tools import (
+    CatalogCollectionSpec,
+    FunctionCatalogReader,
     JavaCatalogError,
-    filter_by_query,
     get_resource,
     list_resource,
+    resolve_collection,
     tool_error,
     tool_result,
 )
 from app.services.knowledge.tuition_calculator import calculate_tuition_deterministic
 from app.services.ontology.seeds.layer2_core import TOOL_SCOPE_MAP
+
+_TRAINING_PLAN_COLLECTION = CatalogCollectionSpec(
+    path="/training-plans",
+    id_field="trainingPlanId",
+    detail_path="/training-plans/{id}",
+    required_fields=frozenset(
+        {
+            "trainingPlanId",
+            "level",
+            "durationMonths",
+            "includedSessionCount",
+            "basePrice",
+            "finalPrice",
+            "status",
+        }
+    ),
+)
+_TRAINING_PLAN_ADDON_COLLECTION = CatalogCollectionSpec(
+    path="/training-plan-addons",
+    id_field="trainingPlanAddonId",
+    detail_path="/training-plan-addons/{id}",
+    required_fields=frozenset(
+        {
+            "trainingPlanAddonId",
+            "name",
+            "extraSessionsPerWeek",
+            "price",
+            "status",
+        }
+    ),
+)
 
 
 async def search_tuition_policy(query: str) -> dict[str, Any]:
@@ -32,15 +65,12 @@ async def search_tuition_packages(query: str) -> dict[str, Any]:
         query: Từ khóa hoặc tên gói học phí cần tra cứu.
     """
     try:
-        plans = filter_by_query(await list_resource("/training-plans"), query)
-        details = await asyncio.gather(
-            *(
-                get_resource(f"/training-plans/{plan['trainingPlanId']}")
-                for plan in plans[:10]
-                if plan.get("trainingPlanId")
-            )
+        plans = await resolve_collection(
+            _TRAINING_PLAN_COLLECTION,
+            query,
+            reader=FunctionCatalogReader(list_resource, get_resource),
         )
-        return tool_result(query, {"trainingPlans": details or plans})
+        return tool_result(query, {"trainingPlans": plans})
     except JavaCatalogError as exc:
         return tool_error(query, exc)
 
@@ -52,15 +82,12 @@ async def search_additional_fees(query: str) -> dict[str, Any]:
         query: Từ khóa về võ phục, dụng cụ tập luyện hoặc lệ phí bổ sung.
     """
     try:
-        addons = filter_by_query(await list_resource("/training-plan-addons"), query)
-        details = await asyncio.gather(
-            *(
-                get_resource(f"/training-plan-addons/{addon['trainingPlanAddonId']}")
-                for addon in addons[:10]
-                if addon.get("trainingPlanAddonId")
-            )
+        addons = await resolve_collection(
+            _TRAINING_PLAN_ADDON_COLLECTION,
+            query,
+            reader=FunctionCatalogReader(list_resource, get_resource),
         )
-        return tool_result(query, {"trainingPlanAddons": details or addons})
+        return tool_result(query, {"trainingPlanAddons": addons})
     except JavaCatalogError as exc:
         return tool_error(query, exc)
 
@@ -89,23 +116,19 @@ async def calculate_tuition(
         student_count: Số lượng học viên đăng ký cùng lúc.
     """
     try:
-        raw_plans, addons, graph_context = await asyncio.gather(
-            list_resource("/training-plans"),
+        plans, addons, graph_context = await asyncio.gather(
+            resolve_collection(
+                _TRAINING_PLAN_COLLECTION,
+                package_name,
+                reader=FunctionCatalogReader(list_resource, get_resource),
+            ),
             list_resource("/training-plan-addons"),
             retrieve_scope_knowledge(
                 f"ưu đãi giảm giá học phí {package_name} {months} tháng {student_count} học viên {discount_code}".strip(),
                 TOOL_SCOPE_MAP["calculate_tuition"],
             ),
         )
-        plans = filter_by_query(raw_plans, package_name)
-        plan_details = await asyncio.gather(
-            *(
-                get_resource(f"/training-plans/{plan['trainingPlanId']}")
-                for plan in plans[:10]
-                if plan.get("trainingPlanId")
-            )
-        )
-        resolved_plans = plan_details or plans
+        resolved_plans = plans
         calculation = None
         if resolved_plans:
             first_plan = resolved_plans[0]

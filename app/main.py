@@ -130,6 +130,13 @@ async def lifespan(app: FastAPI):
             raise
 
     await initialize_database()
+    try:
+        from app.core.ingestion_runtime import get_service_container
+
+        await get_service_container(emit_traces=False)
+        logger.info("[Startup] Warmed up GraphRAG / Ingestion service container")
+    except Exception:
+        logger.warning("[Startup] Service container warmup skipped; will initialize lazily on first request", exc_info=True)
 
     configure_logging()
     if settings.load_fog_gateway_credential():

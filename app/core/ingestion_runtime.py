@@ -10,7 +10,7 @@ Mô-đun này cung cấp:
 import asyncio
 import json
 import logging
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
 
 from fastapi import FastAPI
@@ -107,7 +107,7 @@ class AgentRuntimePlugin(BasePlugin):
         await shutdown_service_container()
 
 
-async def get_service_container() -> ServiceContainer:
+async def get_service_container(*, emit_traces: bool = True) -> ServiceContainer:
     """Lấy ServiceContainer của tiến trình (Singleton)."""
     global _container
     if _container is not None and _container.ready:
@@ -115,11 +115,11 @@ async def get_service_container() -> ServiceContainer:
     async with _container_lock:
         if _container is None or not _container.ready:
             logger.info("Tự động khởi tạo ADK Runtime...")
-            _container = await build_service_container()
+            _container = await build_service_container(emit_traces=emit_traces)
         return _container
 
 
-async def build_service_container() -> ServiceContainer:
+async def build_service_container(*, emit_traces: bool = True) -> ServiceContainer:
     """Khởi tạo, cấu hình và kiểm tra kết nối toàn bộ các dịch vụ phụ thuộc."""
     _validate_settings()
 
@@ -139,22 +139,37 @@ async def build_service_container() -> ServiceContainer:
         auth=(settings.NEO4J_USERNAME, settings.NEO4J_PASSWORD),
     )
 
-    try:
-        with observe_span("runtime.postgres_readiness", as_type="chain"):
-            async with engine.connect() as connection:
-                await connection.execute(text("SELECT 1"))
-    except Exception as exc:
-        await driver.close()
-        await engine.dispose()
-        raise RuntimeInitializationError("postgres", exc) from exc
+    async def _check_postgres() -> None:
+        try:
+            cm = (
+                observe_span("runtime.postgres_readiness", as_type="chain")
+                if emit_traces
+                else nullcontext()
+            )
+            with cm:
+                async with engine.connect() as connection:
+                    await connection.execute(text("SELECT 1"))
+        except Exception as exc:
+            raise RuntimeInitializationError("postgres", exc) from exc
+
+    async def _check_neo4j() -> None:
+        try:
+            cm = (
+                observe_span("runtime.neo4j_readiness", as_type="chain")
+                if emit_traces
+                else nullcontext()
+            )
+            with cm:
+                await driver.verify_connectivity()
+        except Exception as exc:
+            raise RuntimeInitializationError("neo4j", exc) from exc
 
     try:
-        with observe_span("runtime.neo4j_readiness", as_type="chain"):
-            await driver.verify_connectivity()
-    except Exception as exc:
+        await asyncio.gather(_check_postgres(), _check_neo4j())
+    except Exception:
         await driver.close()
         await engine.dispose()
-        raise RuntimeInitializationError("neo4j", exc) from exc
+        raise
 
     try:
         embedding_provider = GeminiEmbeddingProvider(
@@ -183,7 +198,12 @@ async def build_service_container() -> ServiceContainer:
     )
 
     try:
-        with observe_span("runtime.neo4j_indexes", as_type="chain"):
+        cm = (
+            observe_span("runtime.neo4j_indexes", as_type="chain")
+            if emit_traces
+            else nullcontext()
+        )
+        with cm:
             await graph_store.ensure_indexes(settings.RAG_EMBEDDING_DIMENSION)
     except Exception as exc:
         await driver.close()
@@ -253,7 +273,7 @@ async def shutdown_service_container() -> None:
 async def runtime_lifespan(app: FastAPI):
     """Lifespan context manager cho FastAPI."""
     initialize_observability()
-    container = await get_service_container()
+    container = await get_service_container(emit_traces=False)
     app.state.services = container
     app.state.ready = True
     logger.info("ADK Runtime đã sẵn sàng")

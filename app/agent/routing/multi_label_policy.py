@@ -43,5 +43,5 @@ def select_routes(scores: ClefScores, context: TrustedTenantContext | None, thre
     if not selected and scores.clarification_score >= thresholds.clarification:
         fallback = False
     mode = "MULTI" if len(selected) > 1 else "SINGLE" if selected else "CLARIFICATION" if scores.clarification_score >= thresholds.clarification else "NO_ROUTE"
-    result = MultiRoutingResult(targets=selected, primary_target=max(selected, key=scores.scores.get) if selected else None, scores=scores.scores, meaningful=scores.meaningful, clarification_score=scores.clarification_score, routing_mode=mode, routing_source="CLEF")
+    result = MultiRoutingResult(targets=selected, primary_target=max(selected, key=scores.scores.get) if selected else None, scores=scores.scores, task_scores=scores.task_scores, meaningful=scores.meaningful, clarification_score=scores.clarification_score, routing_mode=mode, routing_source="CLEF")
     return result, fallback, rejected

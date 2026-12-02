@@ -46,9 +46,10 @@ def test_fallback_rejects_unknown():
 
 def test_one_request_with_all_questions(monkeypatch):
     from app.agent.routing import multi_label_clef as module
+    from app.agent.routing.criteria_registry import TASK_CRITERIA
     monkeypatch.setattr(module.settings, "CLOUDFLARE_ACCOUNT_ID", "account")
     monkeypatch.setattr(module.settings, "CLOUDFLARE_AUTH_TOKEN", "token")
-    answers = {key: {"type": "noul", "noul": .9} for key in [*AGENTS, "meaningful", "ASK_CLARIFICATION"]}
+    answers = {key: {"type": "noul", "noul": .9} for key in [*AGENTS, *TASK_CRITERIA, "meaningful", "ASK_CLARIFICATION"]}
     response = Mock(status_code=200)
     response.json.return_value = {"success": True, "result": {"model": "clef", "answers": answers}}
     post = Mock(return_value=response)

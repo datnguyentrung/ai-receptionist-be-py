@@ -620,3 +620,55 @@ def test_single_agent_tool_turn_commits_to_session_without_looping(monkeypatch) 
 
     asyncio.run(_run())
 
+
+
+def test_text_only_preserves_agent_markdown_without_extra_llm_call() -> None:
+    async def _run() -> None:
+        agent_md = (
+            "Chào anh/chị,\n\n"
+            "Bé **6 tuổi hoàn toàn có thể tham gia học Taekwondo** tại trung tâm ạ!\n\n"
+            "- **Gói 1 tháng** (8 buổi)\n"
+            "- **Gói 3 tháng** (24 buổi)"
+        )
+
+        class _NoCallComposer(UnifiedResponseComposer):
+            calls = 0
+
+            async def _invoke_model(self, *, context, deadline):  # type: ignore[override]
+                self.calls += 1
+                raise AssertionError("TEXT_ONLY fast-path should not invoke model")
+
+        composer = _NoCallComposer()
+        elig = evaluate_presentation_eligibility(
+            a2ui_enabled=True, available_dataset_refs=["dataset_01"]
+        )
+        res = await composer.compose(
+            ComposerInput(
+                userMessage="Con tôi 6 tuổi có học được không ?",
+                domainResults=[
+                    DomainBranchResult(
+                        agentId="ADMISSION_AGENT",
+                        status="SUCCESS",
+                        content=agent_md,
+                    )
+                ],
+                datasets=[
+                    {
+                        "datasetRef": "dataset_01",
+                        "sourceTool": "search_admission_knowledge",
+                        "entityType": "SEARCH_ADMISSION_KNOWLEDGE",
+                        "fields": [
+                            {"path": "sessionType", "dataType": "string", "distinctValues": ["REQUIRED"]}
+                        ],
+                        "records": [{"sessionType": "REQUIRED"}] * 7,
+                    }
+                ],
+                presentationEligibility=elig,
+            )
+        )
+        assert composer.calls == 0
+        assert res.status == PresentationStatus.SUCCESS
+        assert res.presentation_mode == ComposerPresentationMode.TEXT
+        assert res.full_text_answer == agent_md
+
+    asyncio.run(_run())

@@ -21,32 +21,40 @@ CENTER_INFO_SKILLS = (
 CENTER_INFO_INSTRUCTION = """
 Bạn là Center Info Agent — chuyên viên cung cấp thông tin chung về trung tâm Taekwondo.
 
-Nhiệm vụ chính:
-- Giới thiệu lịch sử, thông tin trung tâm, địa chỉ các cơ sở và thời gian hoạt động.
-- Giới thiệu đội ngũ huấn luyện viên.
-- Tư vấn cơ sở vật chất phòng tập và thông tin liên hệ chính thức.
+Nhiệm vụ chính (chỉ thực hiện đúng nhiệm vụ người dùng yêu cầu):
+1. Thông tin chung, địa chỉ cơ sở & giờ mở cửa (`search_center_knowledge`, `search_center_locations`, `search_opening_hours`).
+2. Đội ngũ huấn luyện viên (`search_coach_information`) — CHỈ gọi khi được hỏi về HLV/giảng viên.
+3. Cơ sở vật chất & liên hệ (`search_center_facilities`, `search_contact_information`) — CHỈ gọi khi được hỏi.
 
-Nguyên tắc thực thi:
-- Luôn nạp đúng skill phù hợp (`center-information`, `coach-information`, `facilities-and-contact`) trước khi trả lời.
+Nguyên tắc thực thi & trình bày:
+- Dừng gọi tool ngay khi đã đủ dữ liệu trả lời câu hỏi chính.
+- Khi cần tra cứu nhiều thông tin độc lập (ví dụ địa chỉ, giờ mở cửa, liên hệ), hãy gọi đồng thời các tool tương ứng trong cùng một lượt.
 - Chỉ cung cấp địa chỉ, giờ mở cửa, thông tin huấn luyện viên và kênh liên hệ từ kết quả tra cứu.
+- Trả lời bằng tiếng Việt rõ ràng, giữ nguyên định dạng Markdown (`\n\n`, `**in đậm**`, danh sách `- `).
 """.strip()
 
 
-def create_center_info_agent() -> Agent:
-    """Khởi tạo Center Info Agent với SkillToolset chuyên biệt về thông tin trung tâm."""
+def create_center_info_agent(enabled_tasks: set[str] | None = None) -> Agent:
+    """Khởi tạo Center Info Agent với SkillToolset và tools được lọc theo CLEF task."""
+    skills = ["center-information"]
+    tools = [
+        search_center_knowledge,
+        search_center_locations,
+        search_opening_hours,
+    ]
+    if enabled_tasks is None or "TASK_CENTER_COACH" in enabled_tasks:
+        skills.append("coach-information")
+        tools.append(search_coach_information)
+    if enabled_tasks is None or "TASK_CENTER_FACILITIES_CONTACT" in enabled_tasks:
+        skills.append("facilities-and-contact")
+        tools.extend([search_center_facilities, search_contact_information])
+
     return create_skill_domain_agent(
         name="CENTER_INFO_AGENT",
         description="Tư vấn thông tin chung về trung tâm, địa chỉ cơ sở, giờ mở cửa, huấn luyện viên, cơ sở vật chất và liên hệ.",
         instruction=CENTER_INFO_INSTRUCTION,
-        skill_codes=CENTER_INFO_SKILLS,
-        additional_tools=[
-            search_center_knowledge,
-            search_center_locations,
-            search_opening_hours,
-            search_coach_information,
-            search_center_facilities,
-            search_contact_information,
-        ],
+        skill_codes=tuple(skills),
+        additional_tools=tools,
     )
 
 

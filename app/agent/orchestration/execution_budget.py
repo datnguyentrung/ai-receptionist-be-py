@@ -80,6 +80,9 @@ class ExecutionBudget:
         self.exhaustion_reason: str | None = None
         self._tool_call_counts: dict[tuple[str, str, str], int] = {}
         self._readonly_cache: dict[tuple[str, str, str], Any] = {}
+        self._resource_cache: dict[str, Any] = {}
+        self._tool_result_fingerprints: dict[tuple[str, str], str] = {}
+        self._saturated_tools: set[tuple[str, str]] = set()
         self._loaded_skills: set[tuple[str, str]] = set()
         self.token_records: list[TokenBreakdown] = []
         self.deadline = time.monotonic() + self.limits.deadline_seconds
@@ -206,6 +209,17 @@ class ExecutionBudget:
         cache_key = (self.tenant_id, tool_name, canon)
 
         async with self._lock:
+            tool_key = (agent_id, tool_name)
+            if read_only and tool_key in self._saturated_tools:
+                cached = next(
+                    (
+                        value
+                        for (tenant, cached_tool, _), value in self._readonly_cache.items()
+                        if tenant == self.tenant_id and cached_tool == tool_name
+                    ),
+                    None,
+                )
+                return False, "NO_NEW_EVIDENCE_REUSED", cached
             if time.monotonic() >= self.deadline:
                 self.exhausted = True
                 self.exhaustion_reason = "EXECUTION_DEADLINE_EXCEEDED"
@@ -241,7 +255,6 @@ class ExecutionBudget:
                     )
                 return False, "DUPLICATE_TOOL_BLOCKED", None
 
-            tool_key = (agent_id, tool_name)
             if self._calls_per_tool.get(tool_key, 0) >= self.limits.max_calls_per_tool:
                 return False, "TOOL_BUDGET_EXHAUSTED", None
 
@@ -249,6 +262,30 @@ class ExecutionBudget:
             self._calls_per_tool[tool_key] = self._calls_per_tool.get(tool_key, 0) + 1
             self._tool_call_counts[key] = prev_count + 1
             return True, None, None
+
+    async def record_tool_result_fingerprint(
+        self, *, agent_id: str, tool_name: str, fingerprint: str
+    ) -> bool:
+        """Record evidence progress; return False when a read tool added no new evidence."""
+        key = (agent_id, tool_name)
+        async with self._lock:
+            previous = self._tool_result_fingerprints.get(key)
+            self._tool_result_fingerprints[key] = fingerprint
+            if previous == fingerprint:
+                self._saturated_tools.add(key)
+                return False
+            return True
+
+    async def get_resource_cache(self, key: str) -> tuple[bool, Any]:
+        """Read invocation-scoped transport data without leaking across requests."""
+        async with self._lock:
+            if key not in self._resource_cache:
+                return False, None
+            return True, self._resource_cache[key]
+
+    async def store_resource_cache(self, key: str, value: Any) -> None:
+        async with self._lock:
+            self._resource_cache[key] = value
 
     async def store_readonly_result(
         self,

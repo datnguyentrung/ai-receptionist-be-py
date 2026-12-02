@@ -5,14 +5,24 @@ from typing import Any
 
 from app.agent.tools.graphrag_tools import retrieve_scope_knowledge
 from app.agent.tools.java_catalog_tools import (
+    CatalogCollectionSpec,
+    FunctionCatalogReader,
     JavaCatalogError,
     filter_by_query,
     get_resource,
     list_resource,
+    resolve_collection,
     tool_error,
     tool_result,
 )
 from app.services.ontology.seeds.layer2_core import TOOL_SCOPE_MAP
+
+_COURSE_COLLECTION = CatalogCollectionSpec(
+    path="/courses",
+    id_field="courseId",
+    detail_path="/courses/{id}",
+    required_fields=frozenset({"courseId", "name", "level", "capacity", "status"}),
+)
 
 
 async def search_admission_knowledge(query: str) -> dict[str, Any]:
@@ -63,15 +73,12 @@ async def search_class_knowledge(query: str) -> dict[str, Any]:
         query: Từ khóa hoặc mô tả về lớp học cần tra cứu.
     """
     try:
-        courses = filter_by_query(await list_resource("/courses"), query)
-        details = await asyncio.gather(
-            *(
-                get_resource(f"/courses/{course['courseId']}")
-                for course in courses[:10]
-                if course.get("courseId")
-            )
+        courses = await resolve_collection(
+            _COURSE_COLLECTION,
+            query,
+            reader=FunctionCatalogReader(list_resource, get_resource),
         )
-        return tool_result(query, {"courses": details or courses})
+        return tool_result(query, {"courses": courses})
     except JavaCatalogError as exc:
         return tool_error(query, exc)
 

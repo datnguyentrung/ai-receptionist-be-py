@@ -5,15 +5,25 @@ from typing import Any
 
 from app.agent.tools.graphrag_tools import retrieve_scope_knowledge
 from app.agent.tools.java_catalog_tools import (
+    CatalogCollectionSpec,
+    FunctionCatalogReader,
     JavaCatalogError,
     calendar_window,
     filter_by_query,
     get_resource,
     list_resource,
+    resolve_collection,
     tool_error,
     tool_result,
 )
 from app.services.ontology.seeds.layer2_core import TOOL_SCOPE_MAP
+
+_COURSE_COLLECTION = CatalogCollectionSpec(
+    path="/courses",
+    id_field="courseId",
+    detail_path="/courses/{id}",
+    required_fields=frozenset({"courseId", "name", "level", "capacity", "status"}),
+)
 
 
 async def search_class_schedule(query: str) -> dict[str, Any]:
@@ -43,23 +53,19 @@ async def search_class_details(query: str) -> dict[str, Any]:
         query: Tên lớp hoặc câu hỏi chi tiết về lớp học.
     """
     try:
-        raw_courses, raw_course_schedules, raw_staff = await asyncio.gather(
-            list_resource("/courses"),
+        courses, raw_course_schedules, raw_staff = await asyncio.gather(
+            resolve_collection(
+                _COURSE_COLLECTION,
+                query,
+                reader=FunctionCatalogReader(list_resource, get_resource),
+            ),
             list_resource("/course-schedules"),
             list_resource("/course-staff-assignments"),
-        )
-        courses = filter_by_query(raw_courses, query)
-        details = await asyncio.gather(
-            *(
-                get_resource(f"/courses/{course['courseId']}")
-                for course in courses[:10]
-                if course.get("courseId")
-            )
         )
         return tool_result(
             query,
             {
-                "courses": details or courses,
+                "courses": courses,
                 "courseSchedules": filter_by_query(raw_course_schedules, query),
                 "staffAssignments": filter_by_query(raw_staff, query),
             },

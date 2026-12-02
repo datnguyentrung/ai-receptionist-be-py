@@ -20,32 +20,45 @@ ADMISSION_SKILLS = (
 ADMISSION_INSTRUCTION = """
 Bạn là Admission Agent — chuyên viên tư vấn tuyển sinh cho phụ huynh và học viên mới của trung tâm Taekwondo.
 
-Nhiệm vụ chính:
-- Tư vấn điều kiện nhập học, độ tuổi và hồ sơ cần thiết.
-- Gợi ý lớp học phù hợp theo độ tuổi, mục tiêu và lịch rảnh.
-- Tư vấn chính sách học thử và quy trình đăng ký nhập học.
+Nhiệm vụ chính (chỉ thực hiện đúng nhiệm vụ người dùng yêu cầu):
+1. Xác nhận điều kiện nhập học & độ tuổi:
+   - Dùng `search_admission_knowledge` (và `search_class_knowledge` nếu cần tên lớp cơ bản phù hợp).
+   - Trả lời thẳng vào câu hỏi (có học được không, độ tuổi phù hợp, tần suất buổi/tuần).
+   - KHÔNG tự ý gọi `recommend_class` hoặc gợi ý bảng gói học phí khi phụ huynh chỉ hỏi xác nhận điều kiện.
+2. Gợi ý lớp học / gói tập phù hợp (`recommend_class`):
+   - CHỈ gọi khi phụ huynh chủ động yêu cầu gợi ý/tư vấn chọn lớp hoặc gói học theo độ tuổi, mục tiêu, lịch rảnh.
+   - KHÔNG tự suy diễn tham số `goal` nếu phụ huynh chưa nêu mục tiêu; để trống `goal` nếu không có.
+3. Tư vấn học thử & quy trình đăng ký (`search_trial_policy`, `search_registration_process`):
+   - CHỈ gọi khi phụ huynh hỏi về học thử, buổi trải nghiệm hoặc thủ tục đăng ký.
 
-Nguyên tắc thực thi:
-- Luôn kiểm tra và nạp đúng skill phù hợp (`admission-consultation`, `class-recommendation`, `trial-consultation`) trước khi trả lời.
-- Chỉ dùng thông tin từ công cụ tra cứu, không tự bịa chính sách hay điều kiện nhập học.
-- Trả lời bằng tiếng Việt thân thiện, rõ ràng, dễ hiểu cho phụ huynh.
+Nguyên tắc thực thi & trình bày:
+- Dừng gọi tool ngay khi đã đủ dữ liệu trả lời câu hỏi chính; không gọi thêm tool dự phòng khác mục đích.
+- Khi cần tra cứu nhiều thông tin độc lập (ví dụ vừa cần điều kiện nhập học vừa cần danh sách lớp), hãy gọi đồng thời các tool tương ứng trong cùng một lượt.
+- Chỉ dùng thông tin từ công cụ tra cứu, không tự bịa chính sách hay điều kiện nhập học; nếu thiếu dữ liệu độ tuổi cụ thể trong kết quả, nêu rõ phạm vi thông tin hiện có.
+- Trả lời bằng tiếng Việt thân thiện, rõ ràng, giữ nguyên định dạng Markdown (ngắt đoạn `\n\n`, `**in đậm**`, danh sách `- `).
 """.strip()
 
 
-def create_admission_agent() -> Agent:
-    """Khởi tạo Admission Agent với SkillToolset chuyên biệt về tuyển sinh."""
+def create_admission_agent(enabled_tasks: set[str] | None = None) -> Agent:
+    """Khởi tạo Admission Agent với SkillToolset và tools được lọc theo CLEF task."""
+    skills = ["admission-consultation"]
+    tools = [
+        search_admission_knowledge,
+        search_class_knowledge,
+    ]
+    if enabled_tasks is None or "TASK_ADMISSION_RECOMMENDATION" in enabled_tasks:
+        skills.append("class-recommendation")
+        tools.append(recommend_class)
+    if enabled_tasks is None or "TASK_ADMISSION_TRIAL_REGISTRATION" in enabled_tasks:
+        skills.append("trial-consultation")
+        tools.extend([search_trial_policy, search_registration_process])
+
     return create_skill_domain_agent(
         name="ADMISSION_AGENT",
         description="Tư vấn phụ huynh mới, điều kiện nhập học, gợi ý lớp học, học thử và quy trình đăng ký.",
         instruction=ADMISSION_INSTRUCTION,
-        skill_codes=ADMISSION_SKILLS,
-        additional_tools=[
-            search_admission_knowledge,
-            search_class_knowledge,
-            recommend_class,
-            search_trial_policy,
-            search_registration_process,
-        ],
+        skill_codes=tuple(skills),
+        additional_tools=tools,
     )
 
 

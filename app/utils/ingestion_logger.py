@@ -8,12 +8,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from app.core.rate_limiter import global_rate_limiter
-from app.agent.orchestration.execution_budget import (
-    current_execution_budget,
-    TokenBreakdown,
-)
 from app.agent.orchestration.context_optimizer import project_tool_result
+from app.agent.orchestration.execution_budget import (
+    TokenBreakdown,
+    current_execution_budget,
+)
+from app.core.rate_limiter import global_rate_limiter
 
 
 def _callback_agent_name(context: Any) -> str:
@@ -931,8 +931,16 @@ class ADKDetailedLoggerPlugin(BasePlugin):
                 write_raw_trace(
                     "[TOOL BUDGET BLOCKED]", {"tool": tool_name, "reason": reason}
                 )
-                if reason == "DUPLICATE_TOOL_REUSED":
-                    return project_tool_result(cached)
+                if reason in {"DUPLICATE_TOOL_REUSED", "NO_NEW_EVIDENCE_REUSED"}:
+                    projected = project_tool_result(cached)
+                    if reason == "NO_NEW_EVIDENCE_REUSED" and isinstance(projected, dict):
+                        projected = {
+                            **projected,
+                            "reused": True,
+                            "noNewEvidence": True,
+                            "message": "Không có dữ liệu mới; hãy trả lời từ bằng chứng đã có và không gọi lại công cụ này.",
+                        }
+                    return projected
                 return {
                     "error": reason,
                     "message": "Dừng công cụ này; chỉ trả lời từ bằng chứng đã có, không thử lại cùng yêu cầu.",
