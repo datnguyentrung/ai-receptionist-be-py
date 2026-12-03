@@ -17,7 +17,6 @@ from sqlalchemy import text
 from app.api import api_router
 from app.api.knowledge_api import get_knowledge_workflow_service
 from app.clients.insightface_warmup_client import InsightFaceWarmupClient
-from app.clients.java_attendance_client import JavaAttendanceClient
 from app.core.config import settings
 from app.core.observability import initialize_observability, shutdown_observability
 from app.db.base import Base
@@ -157,12 +156,6 @@ async def lifespan(app: FastAPI):
     )
     broker = create_broker(settings)
     relay = MqttRelay(settings, readiness_probe=warmup_client.check, registry=registry)
-    java_client = JavaAttendanceClient(
-        settings.JAVA_CLOUD_BASE_URL,
-        settings.JAVA_FOG_SECRET,
-        settings.JAVA_REQUEST_TIMEOUT_SECONDS,
-    )
-    app.state.java_attendance_client = java_client
     app.state.device_registry = registry
     broker_started = False
     relay_started = False
@@ -223,7 +216,6 @@ async def lifespan(app: FastAPI):
             with contextlib.suppress(Exception):
                 await broker.shutdown()
         await warmup_client.close()
-        await java_client.close()
         await engine.dispose()
         shutdown_observability(settings.OBSERVABILITY_SHUTDOWN_TIMEOUT_SECONDS)
 
