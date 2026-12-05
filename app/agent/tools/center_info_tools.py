@@ -32,6 +32,23 @@ _CONTACT_BRANCH_COLLECTION = CatalogCollectionSpec(
 )
 
 
+def _is_branch_directory_query(query: str) -> bool:
+    """Recognize unfiltered directory requests without widening location searches."""
+    norm = normalize_vi(query)
+    # Unknown words remain filters; e.g. "có mấy cơ sở ở Hà Nội" is not global.
+    generic_words = set(
+        "co may bao nhieu so luong tong tat ca cac danh sach liet ke xem cho minh "
+        "toi ban em anh chi biet trung tam phong tap diem chi nhanh dia diachi "
+        "hien tai he thong cua la nao vay a nhe voi duoc khong "
+        "o dau nhung va".split()
+    )
+    # 'ở đâu' asks for all locations, but 'ở/tại <place>' must stay filtered.
+    norm = re.sub(r"\b(?:o dau|hien tai)\b", "", norm)
+    if re.search(r"\b(?:o|tai|khu vuc)\b", norm):
+        return False
+    return all(word in generic_words for word in re.findall(r"\w+", norm))
+
+
 async def search_center_knowledge(query: str) -> dict[str, Any]:
     """Tra cứu thông tin giới thiệu chung, lịch sử hình thành và tầm nhìn của trung tâm.
 
@@ -62,6 +79,7 @@ async def get_branches(
         refs = resolve_entities(query).branch_refs
         missing: list[str] = []
         selected: list[dict[str, Any]] = []
+        directory_query = False
         if branch_ids is not None:
             for branch_id in branch_ids:
                 matches = [
@@ -103,9 +121,10 @@ async def get_branches(
                     if alias
                 )
             ]
-            if not selected and (not norm or norm in {"cac co so", "danh sach co so"}):
+            directory_query = not selected and _is_branch_directory_query(query)
+            if directory_query:
                 selected = directory
-            if not selected:
+            if not selected and not directory_query:
                 location = re.split(r"\b(?:o|tai|khu vuc)\b", norm)[-1].strip(" .?")
                 selected = [
                     b
@@ -118,6 +137,8 @@ async def get_branches(
             str(b["branchId"]): b for b in selected if b.get("branchId") is not None
         }
         async def _resolve_branch(branch: dict[str, Any]) -> Any:
+            if directory_query:
+                return dict(branch)
             if all(key in branch for key in ("branchId", "name", "address", "status")):
                 return dict(branch)
             return await get_resource(f"/branches/{branch['branchId']}")
@@ -137,7 +158,7 @@ async def get_branches(
 
 
 async def search_center_locations(query: str) -> dict[str, Any]:
-    """Tra cứu địa chỉ các cơ sở, phòng tập và hướng dẫn đường đi.
+    """Liệt kê, đếm cơ sở hoặc tra cứu địa chỉ, phòng tập và hướng dẫn đường đi.
 
     Args:
         query: Từ khóa về địa điểm, khu vực hoặc tên cơ sở của trung tâm.

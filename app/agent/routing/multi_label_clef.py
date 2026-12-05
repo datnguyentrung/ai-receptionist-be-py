@@ -10,6 +10,7 @@ from app.agent.routing.criteria_registry import (
 )
 from app.agent.routing.multi_label_schema import ClefScores
 from app.core.config import settings
+from app.core.latency import measure_step
 from app.core.observability import observe_span, set_span_output
 from app.schemas.agent_schema import NoulClefResponse, RoutingAgentResponse
 
@@ -25,7 +26,9 @@ def infer_scores(message: str, history: list[dict]) -> ClefScores:
     }
     payload = {"model": "clef", "state": {"system_context": "Trợ lý học viện Taekwondo", "conversation_history": history[-8:], "current_user_message": message}, "questions": questions}
     with observe_span("clef.routing", as_type="chain", attributes={"http_request_count": 1}) as span:
-        response = requests.post(CLEF_URL.format(account_id=settings.CLOUDFLARE_ACCOUNT_ID), headers={"Authorization": f"Bearer {settings.CLOUDFLARE_AUTH_TOKEN}"}, json=payload, timeout=(2, 6))
+        with measure_step("routing.clef.http") as timing:
+            response = requests.post(CLEF_URL.format(account_id=settings.CLOUDFLARE_ACCOUNT_ID), headers={"Authorization": f"Bearer {settings.CLOUDFLARE_AUTH_TOKEN}"}, json=payload, timeout=(2, 6))
+            timing["statusCode"] = response.status_code
         response.raise_for_status()
         raw = response.json()
         # Validate before Pydantic can coerce strings, booleans or an omitted type.
