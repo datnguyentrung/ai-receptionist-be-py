@@ -15,6 +15,7 @@ from app.agent.orchestration.execution_budget import (
     TokenBreakdown,
 )
 from app.core.config import settings
+from app.core.latency import measure_step
 from app.core.observability import observe_span, set_span_error, set_span_output
 from app.generative_ui.grounded_response import (
     build_default_table_plan,
@@ -113,6 +114,14 @@ class ComposerInput(BaseModel):
         alias="presentationEligibility"
     )
     locale: str = "vi-VN"
+    preserve_domain_answer: bool = Field(default=False, alias="preserveDomainAnswer")
+
+    def preserved_answer(self) -> str:
+        if self.preserve_domain_answer and len(self.domain_results) == 1:
+            result = self.domain_results[0]
+            if result.status == "SUCCESS":
+                return result.content.strip()
+        return ""
 
 
 class ComposerResult(BaseModel):
@@ -241,6 +250,9 @@ class UnifiedResponseComposer:
     def _ground_result(
         result: ComposerResult, context: ComposerInput
     ) -> ComposerResult:
+        preserved = context.preserved_answer()
+        if preserved:
+            result.full_text_answer = preserved
         if not context.datasets:
             return result
         relevance = filter_relevant_datasets(
@@ -258,9 +270,10 @@ class UnifiedResponseComposer:
             return result
 
         relevant_list = list(relevance.relevant_datasets)
-        result.full_text_answer = build_grounded_markdown(
-            relevant_list, narrative=result.full_text_answer
-        )
+        if not preserved:
+            result.full_text_answer = build_grounded_markdown(
+                relevant_list, narrative=result.full_text_answer
+            )
         # Không ghi đè quyết định TEXT hợp lệ của LLM bằng bảng fallback
         if (
             result.status == PresentationStatus.SUCCESS
@@ -329,23 +342,40 @@ class UnifiedResponseComposer:
                 update={"allowed_components": list(selection.candidates)}
             )
             self._last_selection = selection
-        prompt = _build_composer_prompt(context)
-        schema_build = build_composer_schema_with_metrics(
-            effective_eligibility,
-            model_name=self._model_name,
-        )
+        with measure_step("composer.prepare"):
+            prompt = _build_composer_prompt(context)
+            schema_build = build_composer_schema_with_metrics(
+                effective_eligibility,
+                model_name=self._model_name,
+            )
         self._last_schema_build: SchemaBuildResult | None = schema_build
-        client = Client(api_key=settings.GEMINI_API_KEY)
-        response = await client.aio.models.generate_content(
-            model=self._model_name,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                system_instruction=COMPOSER_INSTRUCTION,
-                response_mime_type="application/json",
-                response_json_schema=schema_build.schema,
-                temperature=0.1,
-            ),
-        )
+        schema = schema_build.schema
+        instruction = COMPOSER_INSTRUCTION
+        plan_only = bool(context.preserved_answer())
+        if plan_only:
+            # schema_build returns an independent schema, never mutate the cache.
+            schema["properties"].pop("fullTextAnswer", None)
+            schema["required"] = [key for key in schema.get("required", []) if key != "fullTextAnswer"]
+            instruction = (
+                "You are the presentation planner for TBot. The domain answer is final and is preserved by the backend. "
+                "Return ONLY presentationMode, supplementaryText (a brief Vietnamese intro), and presentationPlan. "
+                "Do not write, copy, or summarize fullTextAnswer. For TEXT mode return only presentationMode. "
+                "Use only trusted datasets and allowed components, localize labels and enum values into Vietnamese, "
+                "never invent records or expose internal IDs. Return JSON matching the schema."
+            )
+        with measure_step("composer.llm", model=self._model_name, planOnly=plan_only) as timing:
+            async with Client(api_key=settings.GEMINI_API_KEY).aio as client:
+                response = await client.models.generate_content(
+                    model=self._model_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        system_instruction=instruction,
+                        response_mime_type="application/json",
+                        response_json_schema=schema,
+                        temperature=0.1,
+                    ),
+                )
+            timing["outputTokens"] = getattr(getattr(response, "usage_metadata", None), "candidates_token_count", None)
         raw_text = (response.text or "").strip()
         usage = getattr(response, "usage_metadata", None)
         in_tok = int(getattr(usage, "prompt_token_count", 0) or 0) if usage else 0
@@ -549,7 +579,7 @@ class UnifiedResponseComposer:
                 )
 
         started = time.perf_counter()
-        with observe_span(
+        with measure_step("composer.total", planOnly=bool(context.preserved_answer())), observe_span(
             "response.composer",
             as_type="chain",
             attributes={
@@ -571,6 +601,11 @@ class UnifiedResponseComposer:
                     context=context,
                     deadline=active_deadline,
                 )
+                if context.preserved_answer():
+                    # Provider output cannot replace the completed domain answer.
+                    payload = json.loads(_strip_code_fences(raw_output))
+                    payload["fullTextAnswer"] = context.preserved_answer()
+                    raw_output = json.dumps(payload, ensure_ascii=False)
                 latency_ms = round((time.perf_counter() - started) * 1000, 2)
                 if budget is not None and (in_tok or out_tok):
                     await budget.record_tokens(

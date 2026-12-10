@@ -35,6 +35,7 @@ from app.agent.routing.multi_label_schema import MultiRoutingResult
 from app.agent.routing.response_aggregator import aggregate_outcomes
 from app.agent.routing.response_synthesizer import synthesize_parallel_response
 from app.core.config import settings
+from app.core.latency import measure_step
 from app.core.observability import observe_span, set_span_output
 from app.core.tenant_context import get_current_tenant_context
 from app.generative_ui.action_registry import action_registry
@@ -277,7 +278,8 @@ class HybridRootAgent(BaseAgent):
             )
 
         try:
-            scores = await asyncio.to_thread(infer_scores, message, history)
+            with measure_step("routing.clef.total"):
+                scores = await asyncio.to_thread(infer_scores, message, history)
             with observe_span("routing.policy", as_type="chain") as policy_span:
                 result, needs_fallback, rejected = select_routes(
                     scores,
@@ -385,9 +387,10 @@ class HybridRootAgent(BaseAgent):
                     }
                 ),
             )
-            async with asyncio.timeout(budget.limits.deadline_seconds):
-                async for event in self._run_routed_impl(ctx):
-                    yield event
+            with measure_step("request.agentic"):
+                async with asyncio.timeout(budget.limits.deadline_seconds):
+                    async for event in self._run_routed_impl(ctx):
+                        yield event
         except TimeoutError:
             yield Event(
                 author=self.name,
@@ -528,6 +531,7 @@ class HybridRootAgent(BaseAgent):
                             ],
                             datasets=datasets,
                             presentationEligibility=eligibility,
+                            preserveDomainAnswer=True,
                         ),
                         budget=budget,
                         deadline=budget.request_deadline if budget else None,

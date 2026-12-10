@@ -88,8 +88,8 @@ def extract_records_from_payload(payload: Any) -> list[dict[str, Any]]:
                 flattened.extend(item for item in nested if isinstance(item, dict))
             elif isinstance(nested, dict):
                 flattened.append(nested)
-        if flattened:
-            return flattened
+        # An explicit empty collection is not a metadata record.
+        return flattened
     for key in ("branches", "trainingPlans", "courses", "items", "records"):
         candidate = payload.get(key)
         if isinstance(candidate, list) and any(isinstance(x, dict) for x in candidate):

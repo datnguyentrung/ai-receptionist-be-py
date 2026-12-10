@@ -9,6 +9,7 @@ from typing import Any
 import httpx
 
 from app.core.observability import observe_span, set_span_error, set_span_output
+from app.core.latency import measure_step
 
 
 class JavaCatalogError(RuntimeError):
@@ -52,7 +53,9 @@ class JavaCatalogClient:
             input_data={"path": path, "params": params},
         ) as span:
             try:
-                response = await self._client.get(path, params=params)
+                with measure_step("java.http", path=path) as timing:
+                    response = await self._client.get(path, params=params)
+                    timing["statusCode"] = response.status_code
                 if (
                     response.status_code == 401
                     and "Authorization" in self._client.headers
@@ -63,7 +66,9 @@ class JavaCatalogClient:
                         for k, v in self._client.headers.items()
                         if k.lower() != "authorization"
                     }
-                    response = await self._client.get(path, params=params, headers=fallback_headers)
+                    with measure_step("java.http", path=path, authFallback=True) as timing:
+                        response = await self._client.get(path, params=params, headers=fallback_headers)
+                        timing["statusCode"] = response.status_code
                 response.raise_for_status()
                 payload = response.json()
                 set_span_output(span, {"status_code": response.status_code, "body": payload})

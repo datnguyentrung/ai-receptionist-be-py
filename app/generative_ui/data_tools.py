@@ -11,6 +11,7 @@ from google.adk.tools import FunctionTool, ToolContext
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.agent.orchestration.execution_budget import current_execution_budget
+from app.core.latency import measure_step
 from app.generative_ui.invocation_context import current_presentation_invocation
 
 logger = logging.getLogger(__name__)
@@ -50,6 +51,7 @@ class ToolDataView(BaseModel):
     )
     reused: bool = False
     no_new_evidence: bool = Field(default=False, alias="noNewEvidence")
+    missing_entities: list[str] = Field(default_factory=list, alias="missingEntities")
     message: str | None = None
 
 
@@ -63,7 +65,8 @@ class CapturedDataTool(FunctionTool):
     async def run_async(
         self, *, args: dict[str, Any], tool_context: ToolContext
     ) -> Any:
-        result = await super().run_async(args=args, tool_context=tool_context)
+        with measure_step("tool.execute", tool=self.name, agent=getattr(tool_context, "agent_name", None)):
+            result = await super().run_async(args=args, tool_context=tool_context)
         invocation = current_presentation_invocation()
         if (
             invocation is None
@@ -119,6 +122,14 @@ class CapturedDataTool(FunctionTool):
             }
             for path, hint in self.data_spec.field_hints.items()
         }
+        resources = result.get("resources") if isinstance(result, dict) else None
+        missing_entities = resources.get("missing_entities", []) if isinstance(resources, dict) else []
+        if not description["records"]:
+            message = "Không tìm thấy bản ghi phù hợp; không suy ra rằng toàn hệ thống không có dữ liệu và không đổi query để thử lại cùng yêu cầu."
+        elif no_new_evidence:
+            message = "Không có dữ liệu mới; hãy trả lời từ records đã có và không gọi lại công cụ này."
+        else:
+            message = "Dữ liệu tin cậy đã sẵn sàng trong records; hãy trả lời trực tiếp từ các giá trị này."
         view = ToolDataView(
             dataRef=description["datasetRef"],
             sourceTool=self.name,
@@ -130,11 +141,8 @@ class CapturedDataTool(FunctionTool):
             fieldHints=hints,
             reused=reused,
             noNewEvidence=no_new_evidence,
-            message=(
-                "Không có dữ liệu mới; hãy trả lời từ records đã có và không gọi lại công cụ này."
-                if no_new_evidence
-                else "Dữ liệu tin cậy đã sẵn sàng trong records; hãy trả lời trực tiếp từ các giá trị này."
-            ),
+            missingEntities=missing_entities,
+            message=message,
         )
         logger.info(
             "CAPTURED_TOOL_DATA | tool=%s | dataset=%s | fingerprint=%s | records=%s | reused=%s | truncated=%s",

@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import re
+from time import perf_counter
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -1016,6 +1017,7 @@ class ADKDetailedLoggerPlugin(BasePlugin):
             return project_tool_result(result)
 
     async def before_model_callback(self, *, callback_context: Any, llm_request: Any):
+        callback_started = perf_counter()
         budget = current_execution_budget.get()
         if budget:
             allowed, reason = await budget.acquire_llm_call(
@@ -1047,7 +1049,12 @@ class ADKDetailedLoggerPlugin(BasePlugin):
                         )
                 projected.append(copy)
             llm_request.contents = projected
-        waited = await global_rate_limiter.acquire()
+        from app.core.latency import measure_step
+
+        preparation_ms = (perf_counter() - callback_started) * 1000
+        with measure_step("llm.rate_limit", agent=_callback_agent_name(callback_context)) as timing:
+            waited = await global_rate_limiter.acquire()
+            timing["reportedWaitMs"] = round(waited * 1000, 3)
         agent = getattr(callback_context, "agent", None)
         if agent is None:
             inv_ctx = getattr(callback_context, "_invocation_context", None)
@@ -1056,6 +1063,8 @@ class ADKDetailedLoggerPlugin(BasePlugin):
 
         contents = getattr(llm_request, "contents", None) or []
         req_data = {
+            "preparationMs": round(preparation_ms, 3),
+            "beforeModelMs": round((perf_counter() - callback_started) * 1000, 3),
             "agent": agent_name,
             "invocation_id": getattr(callback_context, "invocation_id", None),
             "execution_branch": getattr(
