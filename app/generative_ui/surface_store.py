@@ -6,6 +6,7 @@ lifecycle and can later be replaced by Redis without changing API handlers.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from threading import RLock
 from time import monotonic
@@ -24,6 +25,7 @@ class SurfaceRecord:
     data_model: dict[str, Any]
     processed_events: dict[str, dict[str, Any]] = field(default_factory=dict)
     touched_at: float = field(default_factory=monotonic)
+    action_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 class SurfaceStore:

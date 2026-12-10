@@ -96,6 +96,7 @@ def _commit_final_response(
     content_blocks: list[dict[str, Any]] | None = None,
     catalog_id: str | None = None,
     catalog_hash: str | None = None,
+    message_id: str | None = None,
 ) -> str:
     """Single commit point allowed to emit the atomic `final` SSE message."""
     cleaned = content.strip()
@@ -104,7 +105,7 @@ def _commit_final_response(
     payload: dict[str, Any] = {
         "type": "final",
         "requestId": request_id,
-        "messageId": f"msg_{uuid4().hex[:12]}",
+        "messageId": message_id or f"msg_{uuid4().hex[:12]}",
         "content": cleaned,
         "createdAt": datetime.now(UTC).isoformat(),
     }
@@ -157,7 +158,7 @@ class AgentChatRequest(BaseModel):
     )
     stream_tokens: bool = Field(
         default=True,
-        description="Bật StreamingMode.SSE để nhận từng chunk token ngay khi LLM sinh ra.",
+        description="Phát tuần tự các khối Text/A2UI đã validate qua SSE; không phát JSON/token UI chưa hoàn chỉnh.",
     )
     capabilities: ClientCapabilities = Field(default_factory=ClientCapabilities)
     presentation_preference: Literal["AUTO", "TEXT_ONLY", "UI_ALLOWED"] = Field(
@@ -337,7 +338,6 @@ async def _stream_agent_events(
     capabilities: ClientCapabilities,
     presentation_preference: Literal["AUTO", "TEXT_ONLY", "UI_ALLOWED"],
 ) -> AsyncGenerator[str, None]:
-    del stream_tokens  # Non-streaming atomic response; SSE carries status only.
     request_id = f"req_{uuid4().hex[:12]}"
     started_at = time.perf_counter()
     scoped_user_id = f"{tenant_context.tenant_id}:{tenant_context.user_id}"
@@ -487,11 +487,21 @@ async def _stream_agent_events(
                     for b in blocks
                     if b.get("type") == "markdown" and b.get("text")
                 ).strip()
-                or draft_response
+                or "Nội dung tương tác đã sẵn sàng. Lưu ý các bước xác nhận bên dưới."
             )
             has_a2ui = any(b.get("type") == "a2ui" for b in blocks)
+            message_id = f"msg_{uuid4().hex[:12]}"
+            if stream_tokens:
+                for index, block in enumerate(blocks):
+                    yield _sse_frame("content_block", {
+                        "requestId": request_id, "messageId": message_id,
+                        "index": index, "block": block,
+                        "catalogId": a2ui_service.catalog_id,
+                        "catalogHash": a2ui_service.catalog_hash,
+                    })
             final_frame = _commit_final_response(
                 request_id=request_id,
+                message_id=message_id,
                 content=markdown_text,
                 content_blocks=blocks if has_a2ui else None,
                 catalog_id=a2ui_service.catalog_id if has_a2ui else None,
@@ -686,57 +696,70 @@ async def handle_a2ui_action(
             )
         except (A2uiValidationFailure, ValueError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        if cached is not None:
-            set_span_output(root_span, {"cache_hit": True})
-            return A2uiChatResponse.model_validate(cached)
-        invocation = PresentationInvocationContext(
-            tenant_id=tenant_context.tenant_id,
-            user_id=tenant_context.user_id,
-            session_id=scoped_session_id,
-            invocation_id=request_id,
-            a2ui_enabled=True,
-            capabilities=request.capabilities,
-        )
-        async with presentation_invocation_scope(invocation):
-            raw, _ = await _run_agent_once(
-                runner=get_agent_runner(),
-                tenant_context=tenant_context,
-                session_id=scoped_session_id,
-                user_content=_build_user_content(structured_message, []),
-                a2ui_enabled=True,
-                capabilities=request.capabilities,
-            )
-            blocks, fallback = await service.assemble_response(
-                raw,
-                enabled=True,
+        async with record.action_lock:
+            from app.generative_ui.action_registry import action_registry
+            business = action_registry.require([request.action.name])[0].kind == "BUSINESS_ACTION"
+            completion_key = "business:" + request.action.source_component_id
+            cached = record.processed_events.get(request.event_id)
+            if business:
+                cached = cached or record.processed_events.get(completion_key)
+            if cached is not None:
+                set_span_output(root_span, {"cache_hit": True})
+                return A2uiChatResponse.model_validate(cached)
+            invocation = PresentationInvocationContext(
                 tenant_id=tenant_context.tenant_id,
                 user_id=tenant_context.user_id,
                 session_id=scoped_session_id,
+                invocation_id=request_id,
+                a2ui_enabled=True,
+                capabilities=request.capabilities,
             )
-        manifest = service.manifest
-        response = A2uiChatResponse(
-            messageId=f"msg_{uuid4().hex}",
-            conversationId=request.conversation_id or request.session_id,
-            sessionId=scoped_session_id,
-            requestId=request_id,
-            catalogId=manifest.catalog_id,
-            catalogHash=manifest.catalog_hash,
-            content=[
-                MarkdownContentBlock.model_validate(block)
-                if block["type"] == "markdown"
-                else A2uiContentBlock.model_validate(block)
-                for block in blocks
-            ],
-            fallbackUsed=fallback,
-        )
-        service.surfaces.commit(
-            record, request.event_id, response.model_dump(by_alias=True)
-        )
-        set_span_output(
-            root_span,
-            {"cache_hit": False, "fallback_used": fallback, "block_count": len(blocks)},
-        )
-        return response
+            async with presentation_invocation_scope(invocation):
+                if business:
+                    with tenant_context_scope(tenant_context):
+                        raw = await service.execute_business_action(record, request.action)
+                else:
+                    raw, _ = await _run_agent_once(
+                        runner=get_agent_runner(),
+                        tenant_context=tenant_context,
+                        session_id=scoped_session_id,
+                        user_content=_build_user_content(structured_message, []),
+                        a2ui_enabled=True,
+                        capabilities=request.capabilities,
+                    )
+                blocks, fallback = await service.assemble_response(
+                    raw,
+                    enabled=True,
+                    tenant_id=tenant_context.tenant_id,
+                    user_id=tenant_context.user_id,
+                    session_id=scoped_session_id,
+                )
+            manifest = service.manifest
+            response = A2uiChatResponse(
+                messageId=f"msg_{uuid4().hex}",
+                conversationId=request.conversation_id or request.session_id,
+                sessionId=scoped_session_id,
+                requestId=request_id,
+                catalogId=manifest.catalog_id,
+                catalogHash=manifest.catalog_hash,
+                content=[
+                    MarkdownContentBlock.model_validate(block)
+                    if block["type"] == "markdown"
+                    else A2uiContentBlock.model_validate(block)
+                    for block in blocks
+                ],
+                fallbackUsed=fallback,
+            )
+            service.surfaces.commit(
+                record, request.event_id, response.model_dump(by_alias=True)
+            )
+            if business:
+                service.surfaces.commit(record, completion_key, response.model_dump(by_alias=True))
+            set_span_output(
+                root_span,
+                {"cache_hit": False, "fallback_used": fallback, "block_count": len(blocks)},
+            )
+            return response
 
 
 @router.post("/chat/stream")

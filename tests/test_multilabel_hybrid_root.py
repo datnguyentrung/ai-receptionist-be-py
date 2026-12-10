@@ -182,3 +182,27 @@ async def test_guest_cannot_execute_ingestion_agent(monkeypatch):
     texts = [e.content.parts[0].text for e in events if e.content and e.content.parts]
     assert len(texts) == 1
     assert "Ingested." not in texts[0]
+
+
+@pytest.mark.anyio
+async def test_parallel_branches_preserve_independent_ui_without_composer(monkeypatch):
+    import json
+    from app.generative_ui.compiler import compile_response
+    def response(label):
+        return label + '<a2ui-json>' + json.dumps({"components": [
+            {"id": "root", "component": "key_value_list", "items": [{"key": label, "value": label}]}]
+        }) + '</a2ui-json>'
+    root = HybridRootAgent(name="root", sub_agents=[
+        _FakeDomainAgent(name="TUITION_AGENT", response_text=response("Fees")),
+        _FakeDomainAgent(name="TRAINING_AGENT", response_text=response("Schedule")),
+    ])
+    ctx = await _make_ctx(root, "fees and schedule")
+    monkeypatch.setattr("app.agent.routing.hybrid_root_agent.infer_scores",
+        lambda msg, hist: _scores(TUITION_AGENT=0.9, TRAINING_AGENT=0.88))
+    events = [e async for e in root.run_async(ctx)]
+    text = next(e.content.parts[0].text for e in events if e.content and e.content.parts)
+    blocks, failed = compile_response(text)
+    surfaces = [message["createSurface"] for block in blocks if block["type"] == "a2ui" for message in block["messages"]]
+    assert not failed and len(surfaces) == 2
+    assert len({surface["surfaceId"] for surface in surfaces}) == 2
+    assert {surface["components"][0]["items"][0]["key"] for surface in surfaces} == {"Fees", "Schedule"}

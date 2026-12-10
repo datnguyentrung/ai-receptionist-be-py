@@ -68,6 +68,7 @@ class PresentationInvocationContext:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     dataset_registry: DatasetRegistry = field(init=False)
     composer_state: Any = field(default=None)
+    ui_validation_failed: bool = False
 
     def __post_init__(self) -> None:
         self.dataset_registry = DatasetRegistry(

@@ -12,25 +12,11 @@ from app.core.config import settings
 from app.core.observability import observe_span, set_span_output
 from app.generative_ui.catalog import catalog_manifest, load_catalog
 from app.generative_ui.compiler import compile_response
-from app.generative_ui.contracts import MarkdownDraft
 from app.generative_ui.invocation_context import (
     PresentationInvocationContext,
-    current_presentation_invocation,
 )
 from app.generative_ui.models import ClientCapabilities, RendererAction
-from app.generative_ui.orchestrator import presentation_orchestrator
-from app.generative_ui.presentation.fallback import resolve_safe_fallback_text
-from app.generative_ui.presentation.models import (
-    PresentationResult,
-    PresentationStatus,
-)
-from app.generative_ui.presentation_policy import (
-    PresentationMode,
-    decide_presentation_mode,
-)
-from app.generative_ui.response_draft import parse_response_draft
 from app.generative_ui.surface_store import SurfaceRecord, SurfaceStore
-from app.utils.ingestion_logger import write_raw_trace
 
 
 class GenerativeUiService:
@@ -58,23 +44,10 @@ class GenerativeUiService:
         text_requested: bool = False,
         custom_ui_requested: bool = False,
     ) -> tuple[list[dict[str, Any]], bool]:
-        with observe_span("presentation.policy", as_type="chain") as span:
-            decision = decide_presentation_mode(
-                a2ui_enabled=enabled,
-                generative_mode_enabled=settings.A2UI_GENERATIVE_MODE_ENABLED,
-                custom_ui_requested=custom_ui_requested,
-                text_requested=text_requested,
-            )
-            metadata = {
-                "presentation_mode": decision.mode.value,
-                "presentation_reason": decision.reason_code,
-                "a2ui_supported": enabled,
-                "a2ui_schema_injected": decision.mode == PresentationMode.GENERATIVE_UI,
-            }
-            set_span_output(span, metadata)
-            write_raw_trace("[PRESENTATION DECISION]", metadata)
         if not enabled or text_requested:
-            return [{"type": "markdown", "text": raw_response.strip()}], False
+            blocks, fallback = compile_response(raw_response)
+            text = "\n\n".join(b["text"] for b in blocks if b["type"] == "markdown")
+            return [{"type": "markdown", "text": text or "Vui lòng tiếp tục bằng tin nhắn."}], fallback
         with observe_span(
             "a2ui.compile_validate",
             as_type="chain",
@@ -90,7 +63,9 @@ class GenerativeUiService:
                     session_id=session_id,
                     messages=block["messages"],
                 )
-        return blocks, fallback
+        from app.generative_ui.invocation_context import current_presentation_invocation
+        invocation = current_presentation_invocation()
+        return blocks, fallback or bool(invocation and invocation.ui_validation_failed)
 
     async def assemble_composed_response(
         self,
@@ -103,7 +78,13 @@ class GenerativeUiService:
         session_id: str,
         text_requested: bool = False,
     ) -> tuple[list[dict[str, Any]], bool]:
-        """Assemble final Markdown/A2UI blocks from UnifiedResponseComposer output."""
+        """Compatibility adapter for legacy ComposerResult callers; never used by chat runtime."""
+        from app.generative_ui.orchestrator import presentation_orchestrator
+        from app.generative_ui.presentation.fallback import resolve_safe_fallback_text
+        from app.generative_ui.presentation.models import (
+            PresentationResult,
+            PresentationStatus,
+        )
         with observe_span("response.assemble", as_type="chain") as span:
             if (
                 not enabled
@@ -208,74 +189,11 @@ class GenerativeUiService:
         session_id: str,
         text_requested: bool = False,
     ) -> tuple[list[dict[str, Any]], bool]:
-        """Materialize ordered Markdown/A2UI blocks; prefers UnifiedResponseComposer state when present."""
-        invocation = current_presentation_invocation()
-        if invocation is not None and invocation.composer_state is not None:
-            from app.agent.orchestration.response_composer import ComposerResult
-
-            if isinstance(invocation.composer_state, ComposerResult):
-                return await self.assemble_composed_response(
-                    invocation.composer_state,
-                    invocation=invocation,
-                    enabled=enabled,
-                    tenant_id=tenant_id,
-                    user_id=user_id,
-                    session_id=session_id,
-                    text_requested=text_requested,
-                )
-
-        if not enabled or text_requested:
-            visible = raw_response.split("<render-request>", 1)[0].strip()
-            return [
-                {"type": "markdown", "text": visible or raw_response.strip()}
-            ], False
-
-        if invocation is None:
-            return self.compile_and_remember(
-                raw_response,
-                enabled=enabled,
-                tenant_id=tenant_id,
-                user_id=user_id,
-                session_id=session_id,
-            )
-
-        draft, fallback = parse_response_draft(raw_response)
-        blocks: list[dict[str, Any]] = []
-        with observe_span("response.assembly", as_type="chain") as span:
-            for draft_block in draft.blocks:
-                if isinstance(draft_block, MarkdownDraft):
-                    blocks.append({"type": "markdown", "text": draft_block.text})
-                    continue
-                result = await presentation_orchestrator.render(
-                    draft_block.request, invocation
-                )
-                if result.status != "RENDERED":
-                    fallback = True
-                    continue
-                blocks.append({"type": "a2ui", "messages": result.messages})
-                self.surfaces.remember(
-                    tenant_id=tenant_id,
-                    user_id=user_id,
-                    session_id=session_id,
-                    messages=result.messages,
-                )
-            if not any(block["type"] == "markdown" for block in blocks):
-                blocks.insert(
-                    0,
-                    {
-                        "type": "markdown",
-                        "text": "Dữ liệu đã được chuẩn bị trong giao diện bên dưới.",
-                    },
-                )
-            set_span_output(
-                span,
-                {
-                    "block_count": len(blocks),
-                    "artifact_count": sum(b["type"] == "a2ui" for b in blocks),
-                    "fallback_used": fallback,
-                },
-            )
-        return blocks, fallback
+        """Compile the domain agent final answer without a presentation inference."""
+        return self.compile_and_remember(
+            raw_response, enabled=enabled, tenant_id=tenant_id,
+            user_id=user_id, session_id=session_id, text_requested=text_requested,
+        )
 
     def authorize_action(
         self,
@@ -298,19 +216,73 @@ class GenerativeUiService:
             action_name=action.name,
             event_id=event_id,
         )
-        structured = {
-            "type": "a2ui_action",
-            "name": action.name,
-            "surfaceId": action.surface_id,
-            "sourceComponentId": action.source_component_id,
-            "context": action.context,
-            "userMessage": action.user_message,
-        }
-        return (
-            record,
-            cached,
-            "[A2UI_ACTION]\n" + json.dumps(structured, ensure_ascii=False),
-        )
+        from app.generative_ui.action_registry import action_registry
+        definition = action_registry.require([action.name])[0]
+        if definition.payload_schema is None:
+            raise ValueError("Action payload schema is required")
+        component = next(c for c in record.components if c["id"] == action.source_component_id)
+        declared = component.get("action", {}).get("event", {})
+        # Trust the stored intent, never a replacement intent supplied by the client.
+        context = dict(declared.get("context", {}))
+        if definition.kind == "AGENT_EVENT":
+            if component["component"] == "quick_replies":
+                selected = action.context.get("value")
+                values = {option["value"] for option in component.get("options", [])}
+                if selected not in values:
+                    raise ValueError("Selection was not declared by this component")
+                context["intent"] = selected
+            payload = definition.payload_schema.model_validate(context)
+            data = payload.model_dump()
+            intent = data["intent"].strip()
+            if not intent:
+                raise ValueError("Carried intent must not be empty")
+            if data.get("entityId"):
+                intent += "\nĐối tượng: " + data["entityId"]
+            return record, cached, intent
+        return record, cached, ""
+
+    async def execute_business_action(self, record: SurfaceRecord, action: RendererAction) -> str:
+        """Registered deterministic handler; authorization remains in the business tool/Java."""
+        from fastapi import HTTPException
+        from pydantic import ValidationError
+        from app.core.tenant_context import get_current_tenant_context
+        from app.generative_ui.action_registry import action_registry
+        definition = action_registry.require([action.name])[0]
+        if definition.kind != "BUSINESS_ACTION" or definition.handler is None or definition.payload_schema is None:
+            raise ValueError("Business handler is not registered")
+        tenant = get_current_tenant_context()
+        if tenant is None or not tenant.user_access_token:
+            raise HTTPException(status_code=401, detail="Cần đăng nhập để ghi danh.")
+        # Browser role/permission headers are not authorization evidence. Java verifies
+        # the caller JWT and tenant before the write occurs (no CRM create permission).
+        if action.context.get("eventType") != "submit":
+            raise HTTPException(status_code=422, detail="Ghi danh cần xác nhận bằng form submit.")
+        component = next(c for c in record.components if c["id"] == action.source_component_id)
+        if component["component"] != "form":
+            raise HTTPException(status_code=422, detail="Business action requires a form")
+        try:
+            value = action.context.get("value")
+            if not isinstance(value, dict):
+                raise ValueError("Form value must be an object")
+            children = set(component.get("children", []))
+            field_names = {field.get("value", {}).get("@path", "").split("/")[-1]
+                           for field in record.components if field["id"] in children}
+            if set(value) - field_names or set(value) - set(definition.payload_schema.model_fields):
+                raise ValueError("Unknown form fields")
+            payload = definition.payload_schema.model_validate(value)
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail={
+                "message": "Kiểm tra lại thông tin ghi danh.",
+                "fieldErrors": {str(error["loc"][0]): "Giá trị không hợp lệ." for error in exc.errors()},
+            }) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        result = await definition.handler(payload)
+        if result.get("status") != "REGISTERED":
+            code = result.get("statusCode")
+            raise HTTPException(status_code=code if code in (401, 403) else 422,
+                                detail=result.get("message", "Không ghi danh được. Vui lòng thử lại."))
+        return result["message"]
 
     @property
     def manifest(self):

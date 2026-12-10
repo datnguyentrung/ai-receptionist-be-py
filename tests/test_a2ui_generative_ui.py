@@ -41,7 +41,8 @@ def test_compiler_preserves_markdown_and_compiles_a2ui_in_order():
 def test_invalid_a2ui_is_not_exposed_and_falls_back_to_visible_markdown():
     blocks, fallback = compile_response("An toàn<a2ui-json>{not-json}</a2ui-json>")
     assert fallback is True
-    assert blocks == [{"type": "markdown", "text": "An toàn"}]
+    assert blocks[0] == {"type": "markdown", "text": "An toàn"}
+    assert "chưa thể hiển thị" in blocks[-1]["text"]
 
 
 def test_validator_rejects_cycles_and_unsafe_urls():

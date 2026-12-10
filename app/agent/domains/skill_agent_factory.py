@@ -61,7 +61,10 @@ def create_skill_domain_agent(
         "Khi cần tra cứu nhiều thông tin độc lập và đã đủ tham số, ưu tiên gọi đồng thời các tool tương ứng trong cùng một lượt."
     )
 
-    base_provider = compose_instruction(full_instruction)
+    base_provider = compose_instruction(
+        full_instruction, agent_name=name,
+        tool_names=tuple(getattr(tool, "__name__", getattr(tool, "name", "")) for tool in additional_tools),
+    )
 
     async def instruction_provider(context: Any) -> str:
         text = await base_provider(context)

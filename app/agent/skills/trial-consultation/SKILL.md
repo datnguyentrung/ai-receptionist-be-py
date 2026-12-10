@@ -16,6 +16,7 @@ Mục tiêu của skill này là giúp phụ huynh/học viên mới nắm rõ c
 ## Lộ trình thực hiện
 
 1. **Xác định nhu cầu học thử hay đăng ký chính thức**
+   - Nếu người dùng yêu cầu điền form đăng ký, ưu tiên FORM_MODE của Admission A2UI policy; không gọi tool tra cứu chỉ để biết các field đã có trong DTO. Chỉ gọi register_lead khi thông tin đã được người dùng xác nhận; Guest phải đăng nhập khi gửi, người đã đăng nhập không cần LEAD_CREATE.
    - Phân biệt người dùng đang hỏi về buổi học thử, thủ tục đăng ký nhập học, hoặc cả hai.
 
 2. **Tra cứu chính sách và quy trình**

@@ -30,13 +30,14 @@ async def register_lead(full_name: str, phone_number: str, birth_date: str, emai
 
     Never infer DOB, advertising source, post IDs or a journey token. Do not register someone
     merely asking for advice. There is no conversation-ID parameter or conversation persistence.
-    The current authenticated caller must have LEAD_CREATE; Java revalidates all authorization.
+    Any authenticated caller may register, including Google Login users without CRM permissions.
+    Java revalidates authentication, tenant and business rules; guests must not create Leads.
     """
     if not confirmed:
         return {"status": "CONFIRMATION_REQUIRED", "message": "Cần xác nhận thông tin trước khi ghi danh."}
     ctx = get_current_tenant_context()
     if ctx is None or not ctx.user_access_token.strip() or not settings.INTERNAL_GATEWAY_TOKEN.strip():
-        return {"status": "AUTHENTICATION_REQUIRED", "message": "Cần tài khoản được cấp quyền ghi danh để tạo Lead qua TBot."}
+        return {"status": "AUTHENTICATION_REQUIRED", "message": "Vui lòng đăng nhập để ghi danh qua TBot."}
     try:
         request = TbotLeadInput.model_validate({"fullName": full_name.strip(), "phoneNumber": phone_number.strip(),
             "birthDate": birth_date, "email": email.strip() or None, "acquisitionSource": acquisition_source.strip().upper() or None,
@@ -54,7 +55,7 @@ async def register_lead(full_name: str, phone_number: str, birth_date: str, emai
     except JavaLeadError as exc:
         message = "Không ghi nhận được ghi danh. Vui lòng thử lại hoặc liên hệ nhân viên."
         if exc.status_code in (401, 403):
-            message = "Tài khoản chưa có quyền tạo Lead hoặc phiên đăng nhập không còn hợp lệ."
+            message = "Phiên đăng nhập không hợp lệ hoặc không thuộc trung tâm đang chọn. Vui lòng đăng nhập lại."
         return {"status": "FAILED", "statusCode": exc.status_code, "message": message}
 
 
