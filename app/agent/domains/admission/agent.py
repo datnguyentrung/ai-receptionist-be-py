@@ -3,6 +3,8 @@
 from google.adk.agents import Agent
 
 from app.agent.domains.skill_agent_factory import create_skill_domain_agent
+from app.agent.tools.lead_registration_tools import register_lead
+from app.generative_ui.data_tools import DataToolSpec
 from app.agent.tools.admission_tools import (
     recommend_class,
     search_admission_knowledge,
@@ -15,6 +17,11 @@ ADMISSION_SKILLS = (
     "admission-consultation",
     "class-recommendation",
     "trial-consultation",
+)
+
+# Registration is a command, not a dataset for generated charts or exports.
+register_lead.__data_tool_spec__ = DataToolSpec(  # type: ignore[attr-defined]
+    entity_type="LEAD_REGISTRATION", presentation_exportable=False
 )
 
 ADMISSION_INSTRUCTION = """
@@ -30,6 +37,11 @@ Nhiệm vụ chính (chỉ thực hiện đúng nhiệm vụ người dùng yêu
    - KHÔNG tự suy diễn tham số `goal` nếu phụ huynh chưa nêu mục tiêu; để trống `goal` nếu không có.
 3. Tư vấn học thử & quy trình đăng ký (`search_trial_policy`, `search_registration_process`):
    - CHỈ gọi khi phụ huynh hỏi về học thử, buổi trải nghiệm hoặc thủ tục đăng ký.
+4. Ghi nhận đăng ký (`register_lead`):
+   - Chỉ gọi khi người dùng yêu cầu ghi danh và xác nhận đúng họ tên, số điện thoại, ngày sinh đã cung cấp.
+   - Không tạo Lead khi chỉ đang tư vấn. Không tự suy đoán thông tin hay mã quy công Marketing.
+   - Nguồn tiếp cận là nền tảng quảng bá (Facebook, TikTok...), không phải TBOT.
+   - Công cụ tự dùng danh tính đang đăng nhập; nếu thiếu quyền, thông báo để nhân viên có quyền hỗ trợ, không dùng tài khoản khác.
 
 Nguyên tắc thực thi & trình bày:
 - Dừng gọi tool ngay khi đã đủ dữ liệu trả lời câu hỏi chính; không gọi thêm tool dự phòng khác mục đích.
@@ -51,7 +63,7 @@ def create_admission_agent(enabled_tasks: set[str] | None = None) -> Agent:
         tools.append(recommend_class)
     if enabled_tasks is None or "TASK_ADMISSION_TRIAL_REGISTRATION" in enabled_tasks:
         skills.append("trial-consultation")
-        tools.extend([search_trial_policy, search_registration_process])
+        tools.extend([search_trial_policy, search_registration_process, register_lead])
 
     return create_skill_domain_agent(
         name="ADMISSION_AGENT",

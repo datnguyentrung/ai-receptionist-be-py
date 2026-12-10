@@ -150,6 +150,7 @@ def test_domain_agent_tools_skills_and_stub_functions():
                 "recommend_class",
                 "search_trial_policy",
                 "search_registration_process",
+                "register_lead",
             },
         ),
         (

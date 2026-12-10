@@ -15,7 +15,7 @@ class AgentCriteria:
 AGENTS = {
     a.agent_id: a for a in (
         AgentCriteria("INGESTION_AGENT", "Quản trị kho tri thức: nạp tài liệu, quản lý phiên bản, trích xuất, kiểm chứng, commit hoặc rollback facts. Không chọn khi chỉ tra cứu thông tin.", True, False, False),
-        AgentCriteria("ADMISSION_AGENT", "Tư vấn tuyển sinh, điều kiện và độ tuổi nhập học, gợi ý lớp, học thử hoặc quy trình đăng ký; không chọn chỉ vì nhắc đến trẻ em."),
+        AgentCriteria("ADMISSION_AGENT", "Tư vấn tuyển sinh, điều kiện và độ tuổi nhập học, gợi ý lớp, học thử hoặc quy trình đăng ký; không chọn chỉ vì nhắc đến trẻ em.", read_only=False, parallel_safe=False),
         AgentCriteria("TUITION_AGENT", "Học phí, giá, gói học, ưu đãi, chi phí dụng cụ, phương thức thanh toán hoặc tính chi phí; không chọn chỉ vì đăng ký."),
         AgentCriteria("TRAINING_AGENT", "Lịch tập, chi tiết lớp, chương trình, lợi ích tập võ, kiến thức Taekwondo, cấp đai, thi đai, nội quy hoặc học bù; không chọn chỉ vì nhắc đến cơ sở."),
         AgentCriteria("CENTER_INFO_AGENT", "Giới thiệu trung tâm, địa chỉ, giờ hoạt động, huấn luyện viên, cơ sở vật chất, liên hệ hoặc so sánh các cơ sở; không cần tiêu chí so sánh cụ thể."),
@@ -31,7 +31,7 @@ TASK_CRITERIA: dict[str, str] = {
         "theo mục tiêu/độ tuổi/lịch rảnh. Không chọn nếu chỉ hỏi có học được không hoặc điều kiện nhập học."
     ),
     "TASK_ADMISSION_TRIAL_REGISTRATION": (
-        "Người dùng hỏi về học thử, buổi học trải nghiệm, hoặc quy trình/thủ tục đăng ký nhập học."
+        "Người dùng hỏi về học thử, buổi học trải nghiệm, quy trình/thủ tục đăng ký nhập học hoặc yêu cầu ghi nhận đăng ký."
     ),
     "TASK_TUITION_FEES_DISCOUNT": (
         "Người dùng hỏi chi phí võ phục/dụng cụ phát sinh, chương trình ưu đãi/giảm giá, hoặc yêu cầu tính tổng học phí."
