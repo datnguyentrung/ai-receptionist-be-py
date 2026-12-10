@@ -22,14 +22,27 @@ def test_guest_cannot_supply_permissions_or_internal_identity():
     assert response.json()["source"] == "direct-guest"
 
 
-def test_bearer_identity_comes_from_verified_java_context(monkeypatch):
+def test_bearer_chat_does_not_lookup_access(monkeypatch):
+    def unexpected_lookup(*args, **kwargs):
+        raise AssertionError("Chat must not call the access service")
+    monkeypatch.setattr(httpx, "AsyncClient", unexpected_lookup)
+    client = TestClient(app())
+    response = client.get("/context", headers={"Authorization": "Bearer test",
+        "X-Tenant-Id": "tenant-a", "X-User-Id": "user-a", "X-User-Permissions": "ADMIN"})
+    assert response.status_code == 200
+    assert response.json() == {"user": "user-a", "roles": [], "permissions": [], "source": "direct-client"}
+
+
+def test_access_service_remains_available_explicitly(monkeypatch):
+    import asyncio
+    from app.services.tbot_access_service import fetch_tbot_access
     original = httpx.AsyncClient
     def handler(request):
+        assert request.url.path == "/api/v1/tbot/access"
         assert request.headers["Authorization"] == "Bearer test"
         return httpx.Response(200, json={"tenantId": "tenant-a", "userId": "verified-user",
             "roles": ["STAFF"], "permissions": ["LEAD_CREATE"], "enabledFeatures": ["marketing-enrollment"]})
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: original(transport=httpx.MockTransport(handler), **kwargs))
-    client = TestClient(app())
-    response = client.get("/context", headers={"Authorization": "Bearer test", "X-Tenant-Id": "tenant-a", "X-User-Id": "spoof", "X-User-Permissions": "ADMIN"})
-    assert response.json() == {"user": "verified-user", "roles": ["STAFF"], "permissions": ["LEAD_CREATE"], "source": "java-verified"}
-    assert client.get("/context", headers={"Authorization": "Bearer test", "X-Tenant-Id": "tenant-b"}).status_code == 401
+    ctx = asyncio.run(fetch_tbot_access("tenant-a", "test"))
+    assert ctx.user_id == "verified-user"
+    assert ctx.permissions == ("LEAD_CREATE",)

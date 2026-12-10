@@ -150,38 +150,13 @@ async def resolve_direct_agent_context(
         )
     user_id = (x_user_id or "").strip() or "guest-anonymous"
     bearer = _extract_bearer(authorization)
-    access_token = bearer
-    roles: tuple[str, ...] = ()
-    permissions: tuple[str, ...] = ()
-    source = "direct-guest"
-    enabled_features: tuple[str, ...] = ()
-    if bearer:
-        import httpx
-        try:
-            async with httpx.AsyncClient(timeout=settings.JAVA_REQUEST_TIMEOUT_SECONDS) as client:
-                response = await client.get(
-                    f"{settings.JAVA_CLOUD_BASE_URL.rstrip('/')}/api/v1/tbot/access",
-                    headers={"Authorization": f"Bearer {bearer}", "X-Tenant-Id": tenant_id},
-                )
-            response.raise_for_status()
-            verified = response.json()
-            if str(verified["tenantId"]) != tenant_id or not verified["userId"]:
-                raise ValueError("Invalid verified context")
-            user_id = str(verified["userId"])
-            roles = tuple(verified.get("roles") or ())
-            permissions = tuple(verified.get("permissions") or ())
-            source = "java-verified"
-            enabled_features = tuple(verified.get("enabledFeatures") or ())
-        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
-            raise HTTPException(status_code=401, detail="Cannot verify authenticated context") from exc
+    # Access lookup is deliberately opt-in and is not part of chat/action requests.
+    # Direct-client headers do not establish verified roles or permissions.
     return TrustedTenantContext(
         tenant_id=tenant_id,
         user_id=user_id,
-        roles=roles,
-        permissions=permissions,
-        user_access_token=access_token,
-        source=source,
-        enabled_features=enabled_features,
+        user_access_token=bearer,
+        source="direct-client" if bearer else "direct-guest",
     )
 
 
