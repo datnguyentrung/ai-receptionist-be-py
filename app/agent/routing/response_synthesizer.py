@@ -17,7 +17,6 @@ from app.agent.orchestration.response_composer import (
 )
 from app.agent.routing.execution_plan import AgentOutcome
 from app.core.observability import observe_span, set_span_output
-from app.generative_ui.action_registry import action_registry
 from app.generative_ui.invocation_context import current_presentation_invocation
 from app.generative_ui.presentation_policy import evaluate_presentation_eligibility
 
@@ -43,7 +42,7 @@ async def synthesize_parallel_response(
                 preference=invocation.preference,
                 client_capabilities=invocation.capabilities,
                 available_dataset_refs=[d["datasetRef"] for d in datasets],
-                available_action_refs=list(action_registry.action_ids()),
+                available_action_refs=[],
             )
             composer = UnifiedResponseComposer()
             composer_input = ComposerInput(

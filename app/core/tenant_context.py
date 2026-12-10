@@ -27,6 +27,7 @@ class TrustedTenantContext(BaseModel, frozen=True):
     permissions: tuple[str, ...] = ()
     user_access_token: str = ""
     source: str = "java-gateway"
+    enabled_features: tuple[str, ...] = ()
 
     def has_permission(self, permission: str) -> bool:
         return permission in self.permissions
@@ -139,12 +140,40 @@ async def resolve_direct_agent_context(
             detail="X-Tenant-Id header is required.",
         )
 
+    if x_internal_service_token:
+        return await require_internal_tenant_context(
+            authorization=authorization,
+            x_internal_service_token=x_internal_service_token,
+            x_tenant_id=x_tenant_id, x_user_id=x_user_id,
+            x_user_roles=x_user_roles, x_user_permissions=x_user_permissions,
+            x_user_access_token=x_user_access_token,
+        )
     user_id = (x_user_id or "").strip() or "guest-anonymous"
     bearer = _extract_bearer(authorization)
-    access_token = (x_user_access_token or "").strip() or bearer
-    roles = tuple(r.strip() for r in (x_user_roles or "").split(",") if r.strip())
-    permissions = tuple(p.strip() for p in (x_user_permissions or "").split(",") if p.strip())
-    source = "java-gateway" if (x_internal_service_token or "").strip() else "direct-client"
+    access_token = bearer
+    roles: tuple[str, ...] = ()
+    permissions: tuple[str, ...] = ()
+    source = "direct-guest"
+    enabled_features: tuple[str, ...] = ()
+    if bearer:
+        import httpx
+        try:
+            async with httpx.AsyncClient(timeout=settings.JAVA_REQUEST_TIMEOUT_SECONDS) as client:
+                response = await client.get(
+                    f"{settings.JAVA_CLOUD_BASE_URL.rstrip('/')}/api/v1/tbot/access",
+                    headers={"Authorization": f"Bearer {bearer}", "X-Tenant-Id": tenant_id},
+                )
+            response.raise_for_status()
+            verified = response.json()
+            if str(verified["tenantId"]) != tenant_id or not verified["userId"]:
+                raise ValueError("Invalid verified context")
+            user_id = str(verified["userId"])
+            roles = tuple(verified.get("roles") or ())
+            permissions = tuple(verified.get("permissions") or ())
+            source = "java-verified"
+            enabled_features = tuple(verified.get("enabledFeatures") or ())
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+            raise HTTPException(status_code=401, detail="Cannot verify authenticated context") from exc
     return TrustedTenantContext(
         tenant_id=tenant_id,
         user_id=user_id,
@@ -152,6 +181,7 @@ async def resolve_direct_agent_context(
         permissions=permissions,
         user_access_token=access_token,
         source=source,
+        enabled_features=enabled_features,
     )
 
 

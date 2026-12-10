@@ -27,6 +27,11 @@ class ActionRegistry:
     def action_ids(self) -> tuple[str, ...]:
         return tuple(self._actions.keys())
 
+    def register(self, action: ActionDefinition) -> None:
+        if action.action_id in self._actions:
+            raise ValueError("Duplicate action ID")
+        self._actions[action.action_id] = action
+
     def require(self, action_ids: list[str]) -> list[ActionDefinition]:
         unknown = [
             action_id for action_id in action_ids if action_id not in self._actions
@@ -36,7 +41,11 @@ class ActionRegistry:
         return [self._actions[action_id] for action_id in action_ids]
 
 
-action_registry = ActionRegistry()
+action_registry = ActionRegistry([
+    ActionDefinition("interaction.dismiss", "UI_LOCAL", auth_policy="public"),
+    ActionDefinition("interaction.edit", "UI_LOCAL"),
+    ActionDefinition("conversation.respond", "AGENT_EVENT", auth_policy="public"),
+])
 
 
 __all__ = ["ActionDefinition", "ActionRegistry", "action_registry"]

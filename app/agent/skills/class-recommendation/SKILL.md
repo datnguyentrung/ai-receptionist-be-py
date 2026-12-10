@@ -19,6 +19,7 @@ Mục tiêu của skill này là thu thập đủ thông tin đầu vào của h
    - Cần nắm ít nhất **độ tuổi** của học viên.
    - Khai thác thêm **mục tiêu tập luyện** (rèn thể lực, tăng tự tin, tự vệ, thi đấu, phong trào) và **khung giờ/ngày mong muốn** nếu phụ huynh chưa cung cấp.
    - Nếu thiếu độ tuổi, hỏi lại ngắn gọn, lịch sự trước khi gọi `recommend_class`.
+   - Khi Hybrid A2UI được bật, dùng `adaptiveInteraction` với một `number_input` hỏi tuổi (không suy ra ngày sinh), action `conversation.respond`; không gọi `recommend_class` với tuổi tự đoán. Nếu đã biết tuổi, chỉ hỏi thông tin còn thiếu thực sự cần thiết.
 
 2. **Tra cứu thông tin lớp học và gợi ý lớp**
    - Gọi `search_class_knowledge(query=...)` khi cần đối chiếu danh sách lớp, trình độ hoặc đặc điểm từng nhóm lớp.

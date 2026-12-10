@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
@@ -36,6 +37,12 @@ from app.utils.ingestion_logger import write_raw_trace
 class GenerativeUiService:
     def __init__(self) -> None:
         self.surfaces = SurfaceStore()
+
+    @property
+    def interactions(self):
+        from app.generative_ui.interactions.registry import interaction_registry
+        from app.generative_ui.interactions.runtime import InteractionRuntime
+        return InteractionRuntime(interaction_registry, self.surfaces)
 
     def is_negotiated(self, capabilities: ClientCapabilities) -> bool:
         loaded = load_catalog()
@@ -199,6 +206,38 @@ class GenerativeUiService:
             return blocks, False
 
     async def assemble_response(
+        self, raw_response: str, *, enabled: bool, tenant_id: str,
+        user_id: str, session_id: str, text_requested: bool = False,
+    ) -> tuple[list[dict[str, Any]], bool]:
+        invocation = current_presentation_invocation()
+        if enabled and not text_requested and invocation is not None and invocation.preference != "TEXT_ONLY" and not invocation.interaction_outputs:
+            candidate = raw_response.strip()
+            if candidate.startswith("```json") and candidate.endswith("```"):
+                candidate = candidate[7:-3].strip()
+            if candidate.startswith("{"):
+                from app.generative_ui.interactions.contracts import DomainUiOutput
+                try:
+                    parsed_ui = DomainUiOutput.model_validate_json(candidate)
+                    scope = next(iter(invocation.interaction_scopes), "ADMISSION_AGENT")
+                    invocation.interaction_outputs[scope] = parsed_ui
+                    raw_response = parsed_ui.answer
+                except Exception:
+                    pass
+        blocks, fallback = await self._assemble_presentation(
+            raw_response, enabled=enabled, tenant_id=tenant_id, user_id=user_id,
+            session_id=session_id, text_requested=text_requested,
+        )
+        if enabled and not text_requested and invocation is not None and invocation.preference != "TEXT_ONLY":
+            from app.core.tenant_context import get_current_tenant_context
+            ctx = get_current_tenant_context() or invocation.trusted_context
+            if ctx is not None:
+                try:
+                    blocks.extend(await self.interactions.proposals(invocation, ctx))
+                except (ValueError, PermissionError):
+                    logging.getLogger(__name__).warning("interaction.assembly rejected; preserving text response")
+        return blocks, fallback
+
+    async def _assemble_presentation(
         self,
         raw_response: str,
         *,

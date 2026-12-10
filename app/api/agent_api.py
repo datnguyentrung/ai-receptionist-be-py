@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import hashlib
 import logging
 import time
 from collections.abc import AsyncGenerator
@@ -46,6 +47,7 @@ from app.generative_ui.models import (
     MarkdownContentBlock,
 )
 from app.generative_ui.validator import A2uiValidationFailure
+from app.generative_ui.surface_store import SurfaceRecord
 
 logger = logging.getLogger(__name__)
 
@@ -160,6 +162,7 @@ class AgentChatRequest(BaseModel):
         description="Bật StreamingMode.SSE để nhận từng chunk token ngay khi LLM sinh ra.",
     )
     capabilities: ClientCapabilities = Field(default_factory=ClientCapabilities)
+    referral_journey_token: str | None = Field(default=None, alias="referralJourneyToken", max_length=2048)
     presentation_preference: Literal["AUTO", "TEXT_ONLY", "UI_ALLOWED"] = Field(
         default="AUTO", alias="presentationPreference"
     )
@@ -254,6 +257,7 @@ async def _set_a2ui_session_state(
     enabled: bool,
     presentation_preference: str = "AUTO",
     capabilities: ClientCapabilities | None = None,
+    referral_journey_token: str | None = None,
 ) -> None:
     state_delta = {
         "a2ui:enabled": enabled,
@@ -264,6 +268,8 @@ async def _set_a2ui_session_state(
         "presentation:data_available": False,
         "presentation:data_refs": [],
     }
+    if referral_journey_token:
+        state_delta["interaction:referral_journey_token"] = referral_journey_token
     session = await runner.session_service.get_session(
         app_name=runner.app_name,
         user_id=scoped_user_id,
@@ -295,6 +301,7 @@ async def _run_agent_once(
     a2ui_enabled: bool,
     presentation_preference: str = "AUTO",
     capabilities: ClientCapabilities | None = None,
+    referral_journey_token: str | None = None,
 ) -> tuple[str, str]:
     scoped_user_id, scoped_session_id = _scoped_ids(tenant_context, session_id)
     await _set_a2ui_session_state(
@@ -304,6 +311,7 @@ async def _run_agent_once(
         enabled=a2ui_enabled,
         presentation_preference=presentation_preference,
         capabilities=capabilities,
+        referral_journey_token=referral_journey_token,
     )
     draft_response = ""
     with tenant_context_scope(tenant_context):
@@ -336,6 +344,7 @@ async def _stream_agent_events(
     stream_tokens: bool,
     capabilities: ClientCapabilities,
     presentation_preference: Literal["AUTO", "TEXT_ONLY", "UI_ALLOWED"],
+    referral_journey_token: str | None = None,
 ) -> AsyncGenerator[str, None]:
     del stream_tokens  # Non-streaming atomic response; SSE carries status only.
     request_id = f"req_{uuid4().hex[:12]}"
@@ -348,7 +357,7 @@ async def _stream_agent_events(
     )
 
     a2ui_service = get_generative_ui_service()
-    a2ui_enabled = a2ui_service.is_negotiated(capabilities)
+    a2ui_enabled = presentation_preference != "TEXT_ONLY"
     await _set_a2ui_session_state(
         runner,
         scoped_user_id=scoped_user_id,
@@ -356,6 +365,7 @@ async def _stream_agent_events(
         enabled=a2ui_enabled,
         presentation_preference=presentation_preference,
         capabilities=capabilities,
+        referral_journey_token=referral_journey_token,
     )
 
     logger.info(
@@ -583,6 +593,7 @@ async def chat_non_streaming(
             a2ui_enabled=enabled,
             capabilities=request.capabilities,
             preference=request.presentation_preference,
+                referral_journey_token=request.referral_journey_token,
         )
         async with presentation_invocation_scope(invocation):
             raw, scoped_session_id = await _run_agent_once(
@@ -593,6 +604,7 @@ async def chat_non_streaming(
                 a2ui_enabled=enabled,
                 presentation_preference=request.presentation_preference,
                 capabilities=request.capabilities,
+                    referral_journey_token=request.referral_journey_token,
             )
             completed_session = await get_agent_runner().session_service.get_session(
                 app_name=get_agent_runner().app_name,
@@ -689,6 +701,15 @@ async def handle_a2ui_action(
         if cached is not None:
             set_span_output(root_span, {"cache_hit": True})
             return A2uiChatResponse.model_validate(cached)
+        if record.interaction:
+            return await _dispatch_owned_interaction(request, tenant_context, scoped_session_id, record)
+        from app.generative_ui.action_registry import action_registry
+        try:
+            action_definition = action_registry.require([request.action.name])[0]
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="Unregistered action") from exc
+        if action_definition.kind != "AGENT_EVENT":
+            raise HTTPException(status_code=422, detail="Action requires a managed interaction")
         invocation = PresentationInvocationContext(
             tenant_id=tenant_context.tenant_id,
             user_id=tenant_context.user_id,
@@ -739,6 +760,92 @@ async def handle_a2ui_action(
         return response
 
 
+async def _dispatch_owned_interaction(request: A2uiActionRequest, tenant_context: TrustedTenantContext,
+                                      session_id: str, record: SurfaceRecord) -> A2uiChatResponse:
+    """Serialize each owned interaction through dispatch and idempotency commit."""
+    service = get_generative_ui_service()
+    started = time.perf_counter()
+    async with record.action_lock:
+        fingerprint = hashlib.sha256(json.dumps({"name": request.action.name,
+            "component": request.action.source_component_id, "value": request.action.context.get("value")},
+            sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        cached = record.processed_events.get(request.event_id)
+        if cached is not None:
+            return A2uiChatResponse.model_validate(cached)
+        if record.completed_response is not None and record.completed_fingerprint == fingerprint:
+            return A2uiChatResponse.model_validate(record.completed_response)
+        invocation = PresentationInvocationContext(
+            tenant_id=tenant_context.tenant_id, user_id=tenant_context.user_id,
+            session_id=session_id, invocation_id=f"req_{uuid4().hex[:12]}",
+            a2ui_enabled=True, capabilities=request.capabilities,
+        )
+        try:
+            async with presentation_invocation_scope(invocation):
+                blocks, conversation_message = await service.interactions.dispatch(
+                    record, request.action, invocation, tenant_context,
+                )
+                if conversation_message is not None:
+                    raw, _ = await _run_agent_once(
+                        runner=get_agent_runner(), tenant_context=tenant_context,
+                        session_id=session_id, user_content=_build_user_content(conversation_message, []),
+                        a2ui_enabled=True, capabilities=request.capabilities,
+                    )
+                    blocks, _ = await service.assemble_response(
+                        raw, enabled=True, tenant_id=tenant_context.tenant_id,
+                        user_id=tenant_context.user_id, session_id=session_id,
+                    )
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ValueError as exc:
+            from pydantic import ValidationError
+            detail = {"message": "Thông tin không hợp lệ. Kiểm tra các trường bên dưới.",
+                      "fieldErrors": {str(error["loc"][0]): error["msg"] for error in exc.errors(include_input=False, include_url=False) if error["loc"]}} if isinstance(exc, ValidationError) else str(exc)
+            raise HTTPException(status_code=422, detail=detail) from exc
+        except Exception as exc:
+            if record.interaction.get("status") == "COMPLETED":
+                record.interaction["status"] = "FAILED"
+            logger.warning("interaction.action failed id=%s error_type=%s", request.action.name, type(exc).__name__)
+            raise HTTPException(status_code=503, detail="Không thể hoàn tất thao tác. Vui lòng thử lại.") from exc
+        response = A2uiChatResponse(
+            messageId=f"msg_{uuid4().hex}", conversationId=request.conversation_id or request.session_id,
+            sessionId=session_id, requestId=invocation.invocation_id,
+            catalogId=service.manifest.catalog_id, catalogHash=service.manifest.catalog_hash,
+            content=[MarkdownContentBlock.model_validate(block) if block["type"] == "markdown"
+                     else A2uiContentBlock.model_validate(block) for block in blocks], fallbackUsed=False,
+        )
+        service.surfaces.commit(record, request.event_id, response.model_dump(by_alias=True))
+        logger.info("interaction.action completed id=%s status=%s latency_ms=%s", request.action.name,
+                    record.interaction["status"], round((time.perf_counter() - started) * 1000, 2))
+        if record.interaction["status"] in {"COMPLETED", "DISMISSED"}:
+            record.completed_response = response.model_dump(by_alias=True)
+            record.completed_fingerprint = fingerprint
+        narrative = "\n".join(block["text"] for block in blocks if block["type"] == "markdown")
+        if narrative and conversation_message is None:
+            try:
+                runner = get_agent_runner()
+                user_id, _ = _scoped_ids(tenant_context, session_id)
+                session = await runner.session_service.get_session(app_name=runner.app_name, user_id=user_id, session_id=session_id)
+                if session is not None:
+                    await runner.session_service.append_event(session, Event(
+                        author="interaction_action", content=types.Content(role="model", parts=[types.Part(text=narrative)]),
+                        actions=EventActions(state_delta={"interaction:last_status": record.interaction["status"]}),
+                    ))
+            except Exception:
+                logger.warning("interaction.history_update failed; business receipt remains committed")
+        return response
+
+
+@router.get("/interactions")
+async def resume_interactions(
+    session_id: str,
+    tenant_context: Annotated[TrustedTenantContext, Depends(resolve_direct_agent_context)],
+) -> dict[str, Any]:
+    service = get_generative_ui_service()
+    _, scoped = _scoped_ids(tenant_context, session_id)
+    return {"interactions": service.surfaces.interaction_snapshot(
+        (tenant_context.tenant_id, tenant_context.user_id, scoped), service.catalog_id)}
+
+
 @router.post("/chat/stream")
 async def stream_agent_chat(
     request: AgentChatRequest,
@@ -764,6 +871,7 @@ async def stream_agent_chat(
             stream_tokens=request.stream_tokens,
             capabilities=request.capabilities,
             presentation_preference=request.presentation_preference,
+            referral_journey_token=request.referral_journey_token,
         ),
         media_type="text/event-stream",
         headers=_SSE_HEADERS,

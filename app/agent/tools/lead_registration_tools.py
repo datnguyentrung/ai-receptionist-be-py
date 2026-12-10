@@ -5,7 +5,8 @@ from datetime import date
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
+import re
 
 from app.clients.java_lead_client import JavaLeadClient, JavaLeadError
 from app.core.config import settings
@@ -21,6 +22,37 @@ class TbotLeadInput(BaseModel):
     marketingContentId: UUID | None = None
     referralJourneyToken: str | None = Field(default=None, max_length=2048)
     note: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("fullName")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Họ tên là bắt buộc")
+        return value.strip()
+
+    @field_validator("phoneNumber")
+    @classmethod
+    def validate_phone(cls, value: str) -> str:
+        value = re.sub(r"[\s().-]", "", value)
+        if not re.fullmatch(r"\+?[0-9]{8,15}", value):
+            raise ValueError("Số điện thoại không hợp lệ")
+        return value
+
+    @field_validator("birthDate")
+    @classmethod
+    def validate_birth_date(cls, value: date) -> date:
+        if value > date.today():
+            raise ValueError("Ngày sinh không được ở tương lai")
+        return value
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str | None) -> str | None:
+        if not value or not value.strip():
+            return None
+        if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", value.strip()):
+            raise ValueError("Email không hợp lệ")
+        return value.strip()
 
 
 async def register_lead(full_name: str, phone_number: str, birth_date: str, email: str = "",

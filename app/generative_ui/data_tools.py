@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -53,6 +54,26 @@ class ToolDataView(BaseModel):
     no_new_evidence: bool = Field(default=False, alias="noNewEvidence")
     missing_entities: list[str] = Field(default_factory=list, alias="missingEntities")
     message: str | None = None
+    knowledge_context: dict[str, Any] | None = Field(default=None, alias="knowledgeContext")
+
+
+def _knowledge_context(result: Any, max_bytes: int) -> dict[str, Any] | None:
+    """Preserve grounded retrieval evidence separately from displayable entity rows."""
+    if not isinstance(result, dict):
+        return None
+    resources = result.get("resources")
+    knowledge = resources.get("graphKnowledge") if isinstance(resources, dict) else result
+    if not isinstance(knowledge, dict) or not ("facts" in knowledge or "passages" in knowledge):
+        return None
+    bounded = {key: knowledge[key] for key in ("status", "scopeKey", "abstentionMessage") if key in knowledge}
+    for key in ("facts", "passages"):
+        bounded[key] = []
+        for item in (knowledge.get(key) or [])[:10]:
+            candidate = {**bounded, key: [*bounded[key], item]}
+            if len(json.dumps(candidate, ensure_ascii=False, default=str).encode()) > max_bytes:
+                break
+            bounded = candidate
+    return bounded
 
 
 class CapturedDataTool(FunctionTool):
@@ -124,7 +145,10 @@ class CapturedDataTool(FunctionTool):
         }
         resources = result.get("resources") if isinstance(result, dict) else None
         missing_entities = resources.get("missing_entities", []) if isinstance(resources, dict) else []
-        if not description["records"]:
+        knowledge = _knowledge_context(result, self.data_spec.max_preview_bytes)
+        if knowledge and (knowledge.get("facts") or knowledge.get("passages")):
+            message = "Tri thức có căn cứ nằm trong knowledgeContext; dùng trực tiếp facts/passages để trả lời, không coi thiếu records là thiếu tri thức."
+        elif not description["records"]:
             message = "Không tìm thấy bản ghi phù hợp; không suy ra rằng toàn hệ thống không có dữ liệu và không đổi query để thử lại cùng yêu cầu."
         elif no_new_evidence:
             message = "Không có dữ liệu mới; hãy trả lời từ records đã có và không gọi lại công cụ này."
@@ -143,6 +167,7 @@ class CapturedDataTool(FunctionTool):
             noNewEvidence=no_new_evidence,
             missingEntities=missing_entities,
             message=message,
+            knowledgeContext=knowledge,
         )
         logger.info(
             "CAPTURED_TOOL_DATA | tool=%s | dataset=%s | fingerprint=%s | records=%s | reused=%s | truncated=%s",

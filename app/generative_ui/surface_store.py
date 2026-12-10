@@ -6,6 +6,8 @@ lifecycle and can later be replaced by Redis without changing API handlers.
 
 from __future__ import annotations
 
+import asyncio
+
 from dataclasses import dataclass, field
 from threading import RLock
 from time import monotonic
@@ -24,6 +26,10 @@ class SurfaceRecord:
     data_model: dict[str, Any]
     processed_events: dict[str, dict[str, Any]] = field(default_factory=dict)
     touched_at: float = field(default_factory=monotonic)
+    interaction: dict[str, Any] = field(default_factory=dict)
+    action_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    completed_response: dict[str, Any] | None = None
+    completed_fingerprint: str = ""
 
 
 class SurfaceStore:
@@ -97,6 +103,56 @@ class SurfaceStore:
                 )
             record.touched_at = monotonic()
             return record, record.processed_events.get(event_id)
+
+    def has_active_interaction(self, owner: tuple[str, str, str], group: str) -> bool:
+        with self._lock:
+            self._prune()
+            return any(
+                (r.tenant_id, r.user_id, r.session_id) == owner
+                and r.interaction.get("group") == group
+                and r.interaction.get("status") in {"ACTIVE", "SUBMITTING", "FAILED"}
+                and r.interaction.get("expires", 0) > monotonic()
+                for r in self._records.values()
+            )
+
+    def bind_interaction(self, tenant_id: str, surface_id: str, metadata: dict[str, Any]) -> None:
+        with self._lock:
+            self._records[(tenant_id, surface_id)].interaction = dict(metadata)
+
+    def recently_presented(self, owner: tuple[str, str, str], interaction_id: str, seconds: int) -> bool:
+        with self._lock:
+            self._prune()
+            return any((r.tenant_id, r.user_id, r.session_id) == owner
+                and r.interaction.get("id") == interaction_id
+                and monotonic() - r.interaction.get("created", 0) < seconds
+                for r in self._records.values())
+
+    def dismiss_owned(self, owner: tuple[str, str, str]) -> None:
+        with self._lock:
+            for record in self._records.values():
+                if (record.tenant_id, record.user_id, record.session_id) == owner and record.interaction.get("status") in {"ACTIVE", "FAILED"}:
+                    record.interaction["status"] = "DISMISSED"
+                    record.interaction.pop("pending", None)
+
+    def interaction_snapshot(self, owner: tuple[str, str, str], catalog_id: str) -> list[dict[str, Any]]:
+        """Resume only this owner's live surfaces; never expose pending action payloads."""
+        with self._lock:
+            self._prune()
+            result = []
+            for record in self._records.values():
+                if (record.tenant_id, record.user_id, record.session_id) != owner or not record.interaction:
+                    continue
+                metadata = record.interaction
+                if metadata["expires"] <= monotonic():
+                    metadata["status"] = "EXPIRED"
+                    metadata.pop("pending", None)
+                result.append({"surfaceId": record.surface_id, "interactionId": metadata["id"],
+                    "status": metadata["status"],
+                    "messages": [{"version": "1.0", "createSurface": {
+                        "surfaceId": record.surface_id, "catalogId": catalog_id,
+                        "components": record.components, "dataModel": record.data_model,
+                    }}] if metadata["status"] in {"ACTIVE", "FAILED"} else []})
+            return result
 
     def commit(
         self, record: SurfaceRecord, event_id: str, response: dict[str, Any]

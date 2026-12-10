@@ -38,9 +38,9 @@ from app.core.config import settings
 from app.core.latency import measure_step
 from app.core.observability import observe_span, set_span_output
 from app.core.tenant_context import get_current_tenant_context
-from app.generative_ui.action_registry import action_registry
 from app.generative_ui.invocation_context import current_presentation_invocation
-from app.generative_ui.presentation_policy import evaluate_presentation_eligibility
+from app.generative_ui.interactions.runtime import consume_domain_output
+from app.generative_ui.presentation_policy import evaluate_presentation_eligibility, filter_relevant_datasets
 from app.utils.ingestion_logger import write_raw_trace
 
 logger = logging.getLogger(__name__)
@@ -258,7 +258,9 @@ class HybridRootAgent(BaseAgent):
                 {"error": f"{type(exc).__name__}: {exc}"},
             )
             raise
-        return "\n".join(chunks).strip()
+        invocation = current_presentation_invocation()
+        raw = chunks[-1] if chunks and invocation and target_name in invocation.interaction_scopes else "\n".join(chunks).strip()
+        return consume_domain_output(raw, target_name, invocation)
 
     async def _route_request(
         self,
@@ -420,6 +422,9 @@ class HybridRootAgent(BaseAgent):
     ) -> AsyncGenerator[Event, None]:
         message = extract_message(ctx)
         history = extract_history(ctx)
+        invocation = current_presentation_invocation()
+        if invocation is not None:
+            invocation.user_messages = [item["content"] for item in history if item["role"] == "user"] + [message]
 
         write_raw_trace(
             "🧭 [HYBRID ROUTER EVALUATING]",
@@ -507,15 +512,26 @@ class HybridRootAgent(BaseAgent):
                         yield event
 
             if invocation is not None and invocation.a2ui_enabled and invocation.preference != "TEXT_ONLY":
+                raw = collected_text[-1] if collected_text and target_name in invocation.interaction_scopes else "\n".join(collected_text).strip()
+                answer = consume_domain_output(raw, target_name, invocation)
+                collected_text = [answer]
+                if target_name in invocation.interaction_outputs:
+                    buffered_text_events = [Event(
+                        author=target_name, invocation_id=ctx.invocation_id,
+                        content=types.Content(role="model", parts=[types.Part(text=answer)]),
+                    )]
                 datasets = invocation.dataset_registry.list_available_datasets()
-                if datasets:
+                interaction_only = bool(invocation.interaction_outputs) and not filter_relevant_datasets(
+                    datasets, user_message=message
+                ).relevant_datasets
+                if datasets and not interaction_only:
                     budget = current_execution_budget.get()
                     eligibility = evaluate_presentation_eligibility(
                         a2ui_enabled=invocation.a2ui_enabled,
                         preference=invocation.preference,
                         client_capabilities=invocation.capabilities,
                         available_dataset_refs=[d["datasetRef"] for d in datasets],
-                        available_action_refs=list(action_registry.action_ids()),
+                        available_action_refs=[],
                     )
                     composer = UnifiedResponseComposer()
                     composer_result = await composer.compose(
