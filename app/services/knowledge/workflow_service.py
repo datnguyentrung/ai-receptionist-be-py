@@ -183,6 +183,12 @@ class KnowledgeWorkflowService:
         if not ctx.tenant_id or not ctx.tenant_id.strip():
             raise ValueError("tenant_id is required")
 
+        if source_type == KnowledgeSourceType.FORM and structured_payload:
+            start = structured_payload.get("effective_from") or structured_payload.get("valid_from")
+            end = structured_payload.get("effective_to") or structured_payload.get("valid_to")
+            effective_from = date.fromisoformat(start) if start else None
+            effective_to = date.fromisoformat(end) if end else None
+
         facts = candidate_facts
         if facts is None:
             facts = extract_candidate_facts(
@@ -289,6 +295,8 @@ class KnowledgeWorkflowService:
                         "entity_type": f.get("entity_type", "policy_rule"),
                         "scope_key": f.get("scope_key", row.scope_key),
                         "statement": f.get("statement", ""),
+                        "subject_key": f.get("subject_key"),
+                        "field_name": f.get("field_name"),
                     }
                 )
         return facts
@@ -524,6 +532,8 @@ class KnowledgeWorkflowService:
                     "version": existing.version + 1,
                     "form_type": form_type,
                     "structured_payload": structured_payload,
+                    "effective_from": rebuilt.effective_from,
+                    "effective_to": rebuilt.effective_to,
                     "validator_outcomes": rebuilt.validator_outcomes,
                     "accepted_facts": rebuilt.accepted_facts,
                     "rejected_facts": rebuilt.rejected_facts,
@@ -580,6 +590,8 @@ class KnowledgeWorkflowService:
             row.version = (row.version or 1) + 1
             row.form_type = form_type
             row.structured_payload = structured_payload
+            row.effective_from = rebuilt.effective_from
+            row.effective_to = rebuilt.effective_to
             row.validator_outcomes = [v.model_dump(mode="json") for v in rebuilt.validator_outcomes]
             row.accepted_facts = [f.model_dump(mode="json") for f in rebuilt.accepted_facts]
             row.rejected_facts = [r.model_dump(mode="json") for r in rebuilt.rejected_facts]
@@ -836,6 +848,8 @@ class KnowledgeWorkflowService:
                         "entity_type": f.entity_type,
                         "scope_key": f.scope_key,
                         "statement": f.statement,
+                        "subject_key": f.subject_key,
+                        "field_name": f.field_name,
                     }
                 )
         return facts

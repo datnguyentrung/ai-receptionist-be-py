@@ -13,10 +13,10 @@ async def test_write_uses_caller_and_service_credentials_and_minimal_receipt():
         assert request.headers['Authorization'] == 'Bearer caller'
         assert request.headers['X-Tenant-Id'] == 'tenant'
         assert request.headers['X-Internal-Service-Token'] == 'service'
-        return httpx.Response(200, json={'leadId': 'lead', 'intakeChannel': 'TBOT', 'note': 'private'})
+        return httpx.Response(200, json={'leadId': 'lead', 'intakeChannel': 'TBOT', 'status': 'REGISTERED', 'message': 'Java receipt', 'code': 'LEAD_REGISTERED', 'note': 'private'})
     async with httpx.AsyncClient(base_url='https://java.test', transport=httpx.MockTransport(handler), trust_env=False) as http:
         client = JavaLeadClient('https://java.test', 2, 'caller', 'tenant', 'service', http)
-        assert await client.create({'fullName': 'A'}) == {'leadId': 'lead', 'intakeChannel': 'TBOT'}
+        assert await client.create({'fullName': 'A'}) == {'leadId': 'lead', 'intakeChannel': 'TBOT', 'status': 'REGISTERED', 'message': 'Java receipt', 'code': 'LEAD_REGISTERED'}
     assert len(requests) == 1
     assert requests[0].url.path == '/api/v1/leads/tbot'
 
@@ -57,11 +57,35 @@ async def test_tool_preserves_advertising_attribution_and_has_no_conversation_in
             pass
         async def create(self, payload):
             captured.update(payload)
-            return {'leadId': 'lead', 'intakeChannel': 'TBOT'}
+            return {'leadId': 'lead', 'intakeChannel': 'TBOT', 'status': 'REGISTERED', 'message': 'Java receipt', 'code': 'LEAD_REGISTERED'}
     monkeypatch.setattr(tools, 'JavaLeadClient', Client)
     result = await tools.register_lead(' A ', '0901234567', '2015-01-01', acquisition_source='FACEBOOK', referral_journey_token='signed', confirmed=True)
     assert result['status'] == 'REGISTERED'
+    assert result['message'] == 'Java receipt'
     assert captured['acquisitionSource'] == 'FACEBOOK'
     assert captured['referralJourneyToken'] == 'signed'
     assert 'intakeChannel' not in captured and 'tbotConversationId' not in captured
     assert (await tools.register_lead('A', '0901234567', '2015-01-01', acquisition_source='TBOT', confirmed=True))['status'] == 'INVALID_INPUT'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('status,message', [(422, 'Ngày sinh không hợp lệ'), (403, 'Không thuộc trung tâm')])
+async def test_java_business_error_is_preserved(status, message):
+    transport = httpx.MockTransport(lambda request: httpx.Response(status, json={'message': message, 'code': 'BUSINESS_ERROR'}))
+    async with httpx.AsyncClient(base_url='https://java.test', transport=transport) as http:
+        client = JavaLeadClient('https://java.test', 2, 'caller', 'tenant', 'service', http)
+        with pytest.raises(JavaLeadError) as exc:
+            await client.create({})
+        assert exc.value.message == message
+        assert exc.value.code == 'BUSINESS_ERROR'
+
+
+@pytest.mark.asyncio
+async def test_network_failure_has_no_success_receipt():
+    def handler(request):
+        raise httpx.ConnectError('private host', request=request)
+    async with httpx.AsyncClient(base_url='https://java.test', transport=httpx.MockTransport(handler)) as http:
+        with pytest.raises(JavaLeadError) as exc:
+            await JavaLeadClient('https://java.test', 2, 'caller', 'tenant', 'service', http).create({})
+        assert exc.value.status_code is None
+        assert 'private host' not in exc.value.message

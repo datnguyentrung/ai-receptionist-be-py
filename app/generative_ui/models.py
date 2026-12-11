@@ -51,6 +51,14 @@ class A2uiContentBlock(BaseModel):
     messages: list[dict[str, Any]]
 
 
+class ActionResult(BaseModel):
+    kind: Literal["BUSINESS_ACTION"]
+    status: str
+    message: str
+    code: str
+    completed: bool
+
+
 class A2uiChatResponse(BaseModel):
     message_id: str = Field(alias="messageId")
     conversation_id: str = Field(alias="conversationId")
@@ -62,6 +70,7 @@ class A2uiChatResponse(BaseModel):
     catalog_hash: str | None = Field(default=None, alias="catalogHash")
     content: list[MarkdownContentBlock | A2uiContentBlock]
     fallback_used: bool = Field(default=False, alias="fallbackUsed")
+    action_result: ActionResult | None = Field(default=None, alias="actionResult")
 
     model_config = ConfigDict(populate_by_name=True)
 

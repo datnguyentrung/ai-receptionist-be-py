@@ -106,7 +106,7 @@ def http_fixture(monkeypatch):
     calls = []
     async def create(self, payload):
         calls.append(payload)
-        return {"leadId": "test-lead", "intakeChannel": "TBOT"}
+        return {"leadId": "test-lead", "intakeChannel": "TBOT", "status": "REGISTERED", "message": "Java confirmed", "code": "LEAD_REGISTERED"}
     monkeypatch.setattr('app.clients.java_lead_client.JavaLeadClient.create', create)
     monkeypatch.setattr('app.agent.tools.lead_registration_tools.settings.INTERNAL_GATEWAY_TOKEN', 'test-internal')
     async def no_llm(**kwargs):
@@ -133,11 +133,13 @@ def test_http_form_submit_direct_business_result_and_duplicate_click(http_fixtur
     client, body, calls, _, _ = http_fixture
     first = client.post('/api/v1/agent/actions', json=body)
     assert first.status_code == 200, first.text
-    assert first.json()['content'][0]['type'] == 'markdown'
+    assert first.json()['content'] == []
+    assert first.json()['actionResult'] == {'kind': 'BUSINESS_ACTION', 'status': 'REGISTERED', 'message': 'Java confirmed', 'code': 'LEAD_REGISTERED', 'completed': True}
     body['eventId'] = 'double-click-new-id'
     second = client.post('/api/v1/agent/actions', json=body)
-    assert second.json() == first.json()
-    assert len(calls) == 1 and calls[0]['fullName'] == 'Test User'
+    assert second.json()['actionResult'] == first.json()['actionResult']
+    # Stateless action retries reach Java; identity locking/deduplication belongs there.
+    assert len(calls) == 2 and calls[0]['fullName'] == 'Test User'
 
 
 def test_http_invalid_dto_and_wrong_action_rejected(http_fixture):
@@ -150,12 +152,17 @@ def test_http_invalid_dto_and_wrong_action_rejected(http_fixture):
     assert not calls
 
 
-def test_http_wrong_tenant_owner_and_anonymous_write_rejected(http_fixture):
+def test_http_stateless_form_does_not_require_previous_surface_owner(http_fixture):
+    client, body, calls, _, service = http_fixture
+    body['action']['surfaceId'] = 'not-in-ram'
+    response = client.post('/api/v1/agent/actions', json=body)
+    assert response.status_code == 200
+    assert response.json()['actionResult']['completed'] is True
+    assert len(calls) == 1
+
+
+def test_http_anonymous_write_rejected(http_fixture):
     client, body, calls, app, _ = http_fixture
-    app.dependency_overrides[resolve_direct_agent_context] = lambda: TrustedTenantContext(tenant_id='other', user_id='user-a', user_access_token='token')
-    assert client.post('/api/v1/agent/actions', json=body).status_code == 422
-    app.dependency_overrides[resolve_direct_agent_context] = lambda: TrustedTenantContext(tenant_id='tenant-a', user_id='other', user_access_token='token')
-    assert client.post('/api/v1/agent/actions', json=body).status_code == 422
     app.dependency_overrides[resolve_direct_agent_context] = lambda: TrustedTenantContext(tenant_id='tenant-a', user_id='user-a')
     assert client.post('/api/v1/agent/actions', json=body).status_code == 401
     assert not calls
@@ -225,3 +232,14 @@ def test_sse_streams_complete_validated_blocks_before_atomic_final(http_fixture,
     assert all(block['messageId'] == final['messageId'] for block in blocks)
     assert [block['block'] for block in blocks] == final['contentBlocks']
     assert '<a2ui-json>' not in final['content']
+
+
+def test_http_java_connection_failure_is_service_error(http_fixture, monkeypatch):
+    from app.clients.java_lead_client import JavaLeadError
+    client, body, _, _, _ = http_fixture
+    async def disconnected(self, payload):
+        raise JavaLeadError()
+    monkeypatch.setattr('app.clients.java_lead_client.JavaLeadClient.create', disconnected)
+    response = client.post('/api/v1/agent/actions', json=body)
+    assert response.status_code == 503
+    assert 'actionResult' not in response.json()

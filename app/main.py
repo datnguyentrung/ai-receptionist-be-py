@@ -29,6 +29,7 @@ from app.exceptions.exception_handler import (
 from app.exceptions.face_embedding_exception import FaceEmbeddingException
 from app.schemas.mqtt_relay import MqttRelay
 from app.services.broker import create_broker, disconnect_device_sessions
+from app.services.chat.cleanup import ChatCleanupWorker
 from app.services.device_registry import DeviceRegistry
 from app.services.mqtt_registry_plugins import set_registry, set_relay_credential
 from app.services.knowledge.publish_broker import KnowledgePublishBroker
@@ -96,8 +97,9 @@ async def initialize_database() -> None:
         try:
             async with engine.begin() as conn:
                 await conn.execute(text("CREATE SCHEMA IF NOT EXISTS ontology;"))
+                await conn.execute(text("CREATE SCHEMA IF NOT EXISTS chat;"))
                 await conn.run_sync(Base.metadata.create_all)
-            logger.info("Database schema 'ontology' and tables initialized successfully")
+            logger.info("Database schemas 'ontology', 'chat' and tables initialized successfully")
             return
         except Exception as exc:
             await engine.dispose()
@@ -162,8 +164,10 @@ async def lifespan(app: FastAPI):
     knowledge_broker = KnowledgePublishBroker(
         get_knowledge_workflow_service().apublish_processing_form
     )
+    chat_cleanup_worker = ChatCleanupWorker(interval_seconds=3600)
 
     try:
+        await chat_cleanup_worker.start()
         await knowledge_broker.start()
         await broker.start()
         broker_started = True
@@ -204,6 +208,7 @@ async def lifespan(app: FastAPI):
             sync_task = asyncio.create_task(sync_registry(), name="device-registry-sync")
         yield
     finally:
+        await chat_cleanup_worker.stop()
         await knowledge_broker.stop()
         if sync_task is not None:
             sync_task.cancel()

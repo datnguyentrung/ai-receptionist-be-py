@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import logging
@@ -14,7 +15,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
 from fastapi.responses import StreamingResponse
 from google.adk.agents import RunConfig
 from google.adk.agents._streaming_mode import StreamingMode
@@ -23,10 +24,10 @@ from google.adk.events import Event, EventActions
 from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.agent.agent import app as adk_app
-from app.core.observability import set_span_output, trace_request_context
+from app.core.observability import scrub_sensitive_data, set_span_output, trace_request_context
 from app.core.tenant_context import (
     TrustedTenantContext,
     resolve_direct_agent_context,
@@ -46,6 +47,13 @@ from app.generative_ui.models import (
     MarkdownContentBlock,
 )
 from app.generative_ui.validator import A2uiValidationFailure
+from app.services.chat import (
+    ChatIdentity,
+    PreparedTurn,
+    chat_persistence_service,
+    try_resolve_chat_identity,
+    resolve_chat_identity,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -97,6 +105,7 @@ def _commit_final_response(
     catalog_id: str | None = None,
     catalog_hash: str | None = None,
     message_id: str | None = None,
+    conversation_id: str | None = None,
 ) -> str:
     """Single commit point allowed to emit the atomic `final` SSE message."""
     cleaned = content.strip()
@@ -109,6 +118,8 @@ def _commit_final_response(
         "content": cleaned,
         "createdAt": datetime.now(UTC).isoformat(),
     }
+    if conversation_id:
+        payload["conversationId"] = conversation_id
     if content_blocks:
         payload["contentBlocks"] = content_blocks
     if catalog_id:
@@ -142,6 +153,8 @@ class AgentFileAttachment(BaseModel):
 class AgentChatRequest(BaseModel):
     """Yêu cầu chat streaming qua SSE với hệ thống ADK Agent."""
 
+    model_config = ConfigDict(populate_by_name=True)
+
     message: str = Field(
         default="", description="Tin nhắn của người dùng gửi tới Agent."
     )
@@ -151,6 +164,16 @@ class AgentChatRequest(BaseModel):
     session_id: str | None = Field(
         default=None,
         description="Mã phiên hội thoại (nếu bỏ trống hệ thống sẽ tự tạo UUID mới).",
+    )
+    conversation_id: str | None = Field(
+        default=None,
+        alias="conversationId",
+        description="Mã hội thoại lưu trữ trong PostgreSQL (tạo mới khi gửi tin nhắn đầu tiên).",
+    )
+    client_message_id: str | None = Field(
+        default=None,
+        alias="clientMessageId",
+        description="Idempotency key do client tạo cho tin nhắn người dùng.",
     )
     attachments: list[AgentFileAttachment] = Field(
         default_factory=list,
@@ -328,6 +351,26 @@ async def _run_agent_once(
     return draft_response, scoped_session_id
 
 
+async def _resolve_effective_context(
+    raw_request: Request,
+    fallback_ctx: TrustedTenantContext,
+) -> tuple[TrustedTenantContext, ChatIdentity | None]:
+    identity = (await resolve_chat_identity(raw_request)
+                if raw_request.headers.get("X-Auth-Provider") == "supabase"
+                else try_resolve_chat_identity(raw_request))
+    if identity is None:
+        return fallback_ctx, None
+    ctx = TrustedTenantContext(
+        tenant_id=identity.tenant_id,
+        user_id=identity.actor_id,
+        roles=identity.roles,
+        permissions=identity.permissions,
+        user_access_token=identity.user_access_token or "",
+        source="chat-token",
+    )
+    return ctx, identity
+
+
 async def _stream_agent_events(
     *,
     runner: Runner,
@@ -337,9 +380,29 @@ async def _stream_agent_events(
     stream_tokens: bool,
     capabilities: ClientCapabilities,
     presentation_preference: Literal["AUTO", "TEXT_ONLY", "UI_ALLOWED"],
+    chat_identity: ChatIdentity | None = None,
+    conversation_id: str | None = None,
+    client_message_id: str | None = None,
 ) -> AsyncGenerator[str, None]:
     request_id = f"req_{uuid4().hex[:12]}"
     started_at = time.perf_counter()
+    user_text_preview = " ".join(
+        str(p.text) for p in (user_content.parts or []) if getattr(p, "text", None)
+    ).strip()
+
+    prepared: PreparedTurn | None = None
+    effective_conversation_id = conversation_id
+    if chat_identity is not None:
+        prepared = await chat_persistence_service.prepare_turn(
+            identity=chat_identity,
+            conversation_id=conversation_id,
+            user_content=user_text_preview,
+            client_message_id=client_message_id,
+            request_id=request_id,
+        )
+        effective_conversation_id = prepared.conversation_id
+        session_id = prepared.conversation_id
+
     scoped_user_id = f"{tenant_context.tenant_id}:{tenant_context.user_id}"
     scoped_session_id = (
         session_id
@@ -366,15 +429,56 @@ async def _stream_agent_events(
         tenant_context.user_id,
     )
 
-    yield _sse_frame(
-        "session",
-        {
-            "sessionId": scoped_session_id,
-            "userId": tenant_context.user_id,
-            "tenantId": tenant_context.tenant_id,
-            "requestId": request_id,
-        },
-    )
+    session_payload: dict[str, Any] = {
+        "sessionId": scoped_session_id,
+        "userId": tenant_context.user_id,
+        "tenantId": tenant_context.tenant_id,
+        "requestId": request_id,
+    }
+    if effective_conversation_id:
+        session_payload["conversationId"] = effective_conversation_id
+    yield _sse_frame("session", session_payload)
+
+    if prepared is not None and prepared.already_completed:
+        stored_ui = prepared.existing_ui_payload if isinstance(prepared.existing_ui_payload, dict) else {}
+        stored_blocks = stored_ui.get("contentBlocks") if isinstance(stored_ui.get("contentBlocks"), list) else None
+        stored_catalog_id = stored_ui.get("catalogId") if isinstance(stored_ui.get("catalogId"), str) else None
+        stored_catalog_hash = stored_ui.get("catalogHash") if isinstance(stored_ui.get("catalogHash"), str) else None
+        if stream_tokens and stored_blocks:
+            for index, block in enumerate(stored_blocks):
+                yield _sse_frame(
+                    "content_block",
+                    {
+                        "requestId": request_id,
+                        "messageId": prepared.assistant_message_id,
+                        "index": index,
+                        "block": block,
+                        "catalogId": stored_catalog_id or a2ui_service.catalog_id,
+                        "catalogHash": stored_catalog_hash or a2ui_service.catalog_hash,
+                    },
+                )
+        yield _commit_final_response(
+            request_id=request_id,
+            message_id=prepared.assistant_message_id,
+            conversation_id=effective_conversation_id,
+            content=prepared.existing_assistant_content or "Nội dung đã được xử lý trước đó.",
+            content_blocks=stored_blocks,
+            catalog_id=stored_catalog_id,
+            catalog_hash=stored_catalog_hash,
+        )
+        yield _sse_frame(
+            "done",
+            {
+                "type": "done",
+                "requestId": request_id,
+                "sessionId": scoped_session_id,
+                "conversationId": effective_conversation_id,
+                "userId": tenant_context.user_id,
+                "tenantId": tenant_context.tenant_id,
+                "status": ChatStatus.COMPLETED.value,
+            },
+        )
+        return
 
     yield _status_frame(request_id, ChatStatus.RECEIVED)
     yield _status_frame(request_id, ChatStatus.PROCESSING)
@@ -384,9 +488,6 @@ async def _stream_agent_events(
     draft_response = ""
     terminal_status = ChatStatus.FAILED
 
-    user_text_preview = " ".join(
-        str(p.text) for p in (user_content.parts or []) if getattr(p, "text", None)
-    ).strip()
     root_agent_name = getattr(
         getattr(adk_app, "root_agent", None), "name", "root_agent"
     )
@@ -490,7 +591,23 @@ async def _stream_agent_events(
                 or "Nội dung tương tác đã sẵn sàng. Lưu ý các bước xác nhận bên dưới."
             )
             has_a2ui = any(b.get("type") == "a2ui" for b in blocks)
-            message_id = f"msg_{uuid4().hex[:12]}"
+            message_id = prepared.assistant_message_id if prepared is not None else f"msg_{uuid4().hex[:12]}"
+            ui_payload = (
+                {
+                    "schemaVersion": "1.0",
+                    "catalogId": a2ui_service.catalog_id,
+                    "catalogHash": a2ui_service.catalog_hash,
+                    "contentBlocks": blocks,
+                }
+                if has_a2ui
+                else None
+            )
+            if prepared is not None:
+                await chat_persistence_service.complete_assistant_message(
+                    message_id=prepared.assistant_message_id,
+                    content=markdown_text,
+                    ui_payload=ui_payload,
+                )
             if stream_tokens:
                 for index, block in enumerate(blocks):
                     yield _sse_frame("content_block", {
@@ -502,6 +619,7 @@ async def _stream_agent_events(
             final_frame = _commit_final_response(
                 request_id=request_id,
                 message_id=message_id,
+                conversation_id=effective_conversation_id,
                 content=markdown_text,
                 content_blocks=blocks if has_a2ui else None,
                 catalog_id=a2ui_service.catalog_id if has_a2ui else None,
@@ -520,8 +638,21 @@ async def _stream_agent_events(
                 total_ms,
             )
             yield final_frame
+    except asyncio.CancelledError:
+        if prepared is not None:
+            await chat_persistence_service.cancel_assistant_message(
+                message_id=prepared.assistant_message_id,
+                partial_content=draft_response,
+            )
+        raise
     except Exception:
         terminal_status = ChatStatus.FAILED
+        if prepared is not None:
+            await chat_persistence_service.fail_assistant_message(
+                message_id=prepared.assistant_message_id,
+                error_code="AI_PROCESSING_FAILED",
+                error_message=_STATUS_MESSAGES[ChatStatus.FAILED],
+            )
         total_ms = round((time.perf_counter() - started_at) * 1000)
         logger.exception(
             "CHAT_REQUEST_FAILED | requestId=%s | tenantId=%s | sessionId=%s | userId=%s | totalMs=%s | status=FAILED",
@@ -541,17 +672,17 @@ async def _stream_agent_events(
             },
         )
 
-    yield _sse_frame(
-        "done",
-        {
-            "type": "done",
-            "requestId": request_id,
-            "sessionId": scoped_session_id,
-            "userId": tenant_context.user_id,
-            "tenantId": tenant_context.tenant_id,
-            "status": terminal_status.value,
-        },
-    )
+    done_payload: dict[str, Any] = {
+        "type": "done",
+        "requestId": request_id,
+        "sessionId": scoped_session_id,
+        "userId": tenant_context.user_id,
+        "tenantId": tenant_context.tenant_id,
+        "status": terminal_status.value,
+    }
+    if effective_conversation_id:
+        done_payload["conversationId"] = effective_conversation_id
+    yield _sse_frame("done", done_payload)
 
 
 @router.get("/a2ui/catalog/manifest")
@@ -666,6 +797,7 @@ async def chat_non_streaming(
 @router.post("/actions", response_model=A2uiChatResponse, response_model_by_alias=True)
 async def handle_a2ui_action(
     request: A2uiActionRequest,
+    raw_request: Request,
     tenant_context: Annotated[
         TrustedTenantContext, Depends(resolve_direct_agent_context)
     ],
@@ -675,63 +807,87 @@ async def handle_a2ui_action(
         raise HTTPException(
             status_code=409, detail="A2UI capability was not negotiated"
         )
-    _, scoped_session_id = _scoped_ids(tenant_context, request.session_id)
+    effective_ctx, _ = await _resolve_effective_context(raw_request, tenant_context)
+    _, scoped_session_id = _scoped_ids(effective_ctx, request.session_id)
     request_id = f"req_{uuid4().hex[:12]}"
     with trace_request_context(
         trace_name="tbot.action",
         request_id=request_id,
-        tenant_id=tenant_context.tenant_id,
-        user_id=tenant_context.user_id,
+        tenant_id=effective_ctx.tenant_id,
+        user_id=effective_ctx.user_id,
         session_id=scoped_session_id,
         conversation_id=request.conversation_id or request.session_id,
         input_data={"event_id": request.event_id},
     ) as root_span:
+        # Registration is an authenticated DTO command, not a replay of a stored UI.
+        # surfaceId/sessionId are transport metadata; Java verifies JWT and tenant.
+        from app.generative_ui.action_registry import action_registry
+        try:
+            definition = action_registry.require([request.action.name])[0]
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if definition.kind == "BUSINESS_ACTION":
+            with tenant_context_scope(effective_ctx):
+                try:
+                    result = await service.execute_business_action(request.action)
+                except HTTPException as exc:
+                    logger.warning("A2UI_ACTION_REJECTED | requestId=%s | stage=business | status=%s | reason=%s",
+                                   request_id, exc.status_code, scrub_sensitive_data(exc.detail))
+                    raise
+            manifest = service.manifest
+            set_span_output(root_span, {"execution": "direct_business_action", "surface_required": False})
+            return A2uiChatResponse(
+                messageId=f"msg_{uuid4().hex}",
+                conversationId=request.conversation_id or request.session_id,
+                sessionId=scoped_session_id,
+                requestId=request_id,
+                catalogId=manifest.catalog_id,
+                catalogHash=manifest.catalog_hash,
+                content=[],
+                actionResult=result,
+                fallbackUsed=False,
+            )
         try:
             record, cached, structured_message = service.authorize_action(
-                tenant_id=tenant_context.tenant_id,
-                user_id=tenant_context.user_id,
+                tenant_id=effective_ctx.tenant_id,
+                user_id=effective_ctx.user_id,
                 session_id=scoped_session_id,
                 event_id=request.event_id,
                 action=request.action,
             )
         except (A2uiValidationFailure, ValueError) as exc:
+            reason = (exc.errors(include_input=False, include_context=False, include_url=False)
+                      if isinstance(exc, ValidationError) else str(exc))
+            logger.warning("A2UI_ACTION_REJECTED | requestId=%s | stage=authorize | status=422 | reason=%s",
+                           request_id, scrub_sensitive_data(reason))
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         async with record.action_lock:
-            from app.generative_ui.action_registry import action_registry
-            business = action_registry.require([request.action.name])[0].kind == "BUSINESS_ACTION"
-            completion_key = "business:" + request.action.source_component_id
             cached = record.processed_events.get(request.event_id)
-            if business:
-                cached = cached or record.processed_events.get(completion_key)
             if cached is not None:
                 set_span_output(root_span, {"cache_hit": True})
                 return A2uiChatResponse.model_validate(cached)
             invocation = PresentationInvocationContext(
-                tenant_id=tenant_context.tenant_id,
-                user_id=tenant_context.user_id,
+                tenant_id=effective_ctx.tenant_id,
+                user_id=effective_ctx.user_id,
                 session_id=scoped_session_id,
                 invocation_id=request_id,
                 a2ui_enabled=True,
                 capabilities=request.capabilities,
             )
             async with presentation_invocation_scope(invocation):
-                if business:
-                    with tenant_context_scope(tenant_context):
-                        raw = await service.execute_business_action(record, request.action)
-                else:
-                    raw, _ = await _run_agent_once(
-                        runner=get_agent_runner(),
-                        tenant_context=tenant_context,
-                        session_id=scoped_session_id,
-                        user_content=_build_user_content(structured_message, []),
-                        a2ui_enabled=True,
-                        capabilities=request.capabilities,
-                    )
+                raw, _ = await _run_agent_once(
+                    runner=get_agent_runner(),
+                    tenant_context=effective_ctx,
+                    session_id=scoped_session_id,
+                    user_content=_build_user_content(structured_message, []),
+                    a2ui_enabled=True,
+                    capabilities=request.capabilities,
+                )
                 blocks, fallback = await service.assemble_response(
                     raw,
                     enabled=True,
-                    tenant_id=tenant_context.tenant_id,
-                    user_id=tenant_context.user_id,
+                    tenant_id=effective_ctx.tenant_id,
+                    user_id=effective_ctx.user_id,
                     session_id=scoped_session_id,
                 )
             manifest = service.manifest
@@ -753,8 +909,6 @@ async def handle_a2ui_action(
             service.surfaces.commit(
                 record, request.event_id, response.model_dump(by_alias=True)
             )
-            if business:
-                service.surfaces.commit(record, completion_key, response.model_dump(by_alias=True))
             set_span_output(
                 root_span,
                 {"cache_hit": False, "fallback_used": fallback, "block_count": len(blocks)},
@@ -765,11 +919,13 @@ async def handle_a2ui_action(
 @router.post("/chat/stream")
 async def stream_agent_chat(
     request: AgentChatRequest,
+    raw_request: Request,
     tenant_context: Annotated[
         TrustedTenantContext, Depends(resolve_direct_agent_context)
     ],
 ) -> StreamingResponse:
     """Chat với ADK Agent qua luồng Server-Sent Events (SSE) dùng JSON payload."""
+    effective_ctx, chat_identity = await _resolve_effective_context(raw_request, tenant_context)
     session_id = (request.session_id or "").strip() or str(uuid4())
     resolved_attachments = [
         (item.filename, item.mime_type, _resolve_attachment_bytes(item))
@@ -781,12 +937,15 @@ async def stream_agent_chat(
     return StreamingResponse(
         _stream_agent_events(
             runner=runner,
-            tenant_context=tenant_context,
+            tenant_context=effective_ctx,
             session_id=session_id,
             user_content=user_content,
             stream_tokens=request.stream_tokens,
             capabilities=request.capabilities,
             presentation_preference=request.presentation_preference,
+            chat_identity=chat_identity,
+            conversation_id=request.conversation_id,
+            client_message_id=request.client_message_id,
         ),
         media_type="text/event-stream",
         headers=_SSE_HEADERS,
@@ -795,11 +954,14 @@ async def stream_agent_chat(
 
 @router.post("/chat/upload/stream")
 async def stream_agent_chat_with_upload(
+    raw_request: Request,
     tenant_context: Annotated[
         TrustedTenantContext, Depends(resolve_direct_agent_context)
     ],
     message: Annotated[str, Form()] = "",
     session_id: Annotated[str | None, Form()] = None,
+    conversation_id: Annotated[str | None, Form(alias="conversationId")] = None,
+    client_message_id: Annotated[str | None, Form(alias="clientMessageId")] = None,
     stream_tokens: Annotated[bool, Form()] = True,
     capabilities_json: Annotated[str | None, Form(alias="capabilities")] = None,
     presentation_preference: Annotated[
@@ -808,6 +970,7 @@ async def stream_agent_chat_with_upload(
     files: Annotated[list[UploadFile] | None, File()] = None,
 ) -> StreamingResponse:
     """Chat với ADK Agent qua SSE kèm upload file trực tiếp (multipart/form-data)."""
+    effective_ctx, chat_identity = await _resolve_effective_context(raw_request, tenant_context)
     resolved_session_id = (session_id or "").strip() or str(uuid4())
     resolved_attachments: list[tuple[str, str, bytes]] = []
     for upload in files or []:
@@ -833,12 +996,15 @@ async def stream_agent_chat_with_upload(
     return StreamingResponse(
         _stream_agent_events(
             runner=runner,
-            tenant_context=tenant_context,
+            tenant_context=effective_ctx,
             session_id=resolved_session_id,
             user_content=user_content,
             stream_tokens=stream_tokens,
             capabilities=capabilities,
             presentation_preference=presentation_preference,
+            chat_identity=chat_identity,
+            conversation_id=conversation_id,
+            client_message_id=client_message_id,
         ),
         media_type="text/event-stream",
         headers=_SSE_HEADERS,

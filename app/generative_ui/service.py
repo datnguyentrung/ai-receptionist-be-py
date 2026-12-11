@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
+import logging
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from app.agent.orchestration.response_composer import ComposerResult
 from app.core.config import settings
-from app.core.observability import observe_span, set_span_output
+from app.core.observability import observe_span, request_log_metadata, scrub_sensitive_data, set_span_output
 from app.generative_ui.catalog import catalog_manifest, load_catalog
 from app.generative_ui.compiler import compile_response
 from app.generative_ui.invocation_context import (
@@ -18,6 +19,7 @@ from app.generative_ui.invocation_context import (
 from app.generative_ui.models import ClientCapabilities, RendererAction
 from app.generative_ui.surface_store import SurfaceRecord, SurfaceStore
 
+logger = logging.getLogger(__name__)
 
 class GenerativeUiService:
     def __init__(self) -> None:
@@ -241,8 +243,8 @@ class GenerativeUiService:
             return record, cached, intent
         return record, cached, ""
 
-    async def execute_business_action(self, record: SurfaceRecord, action: RendererAction) -> str:
-        """Registered deterministic handler; authorization remains in the business tool/Java."""
+    async def execute_business_action(self, action: RendererAction) -> dict:
+        """Validate a registered DTO and forward caller JWT/tenant; no surface state required."""
         from fastapi import HTTPException
         from pydantic import ValidationError
         from app.core.tenant_context import get_current_tenant_context
@@ -251,26 +253,27 @@ class GenerativeUiService:
         if definition.kind != "BUSINESS_ACTION" or definition.handler is None or definition.payload_schema is None:
             raise ValueError("Business handler is not registered")
         tenant = get_current_tenant_context()
-        if tenant is None or not tenant.user_access_token:
+        if tenant is None or not tenant.user_access_token.strip():
             raise HTTPException(status_code=401, detail="Cần đăng nhập để ghi danh.")
+        if not tenant.tenant_id.strip():
+            raise HTTPException(status_code=403, detail="Thiếu tenant để ghi danh.")
+        if len(json.dumps(action.context, ensure_ascii=False).encode()) > settings.A2UI_MAX_ACTION_CONTEXT_BYTES:
+            raise HTTPException(status_code=422, detail="Action context exceeds configured byte limit")
         # Browser role/permission headers are not authorization evidence. Java verifies
         # the caller JWT and tenant before the write occurs (no CRM create permission).
         if action.context.get("eventType") != "submit":
             raise HTTPException(status_code=422, detail="Ghi danh cần xác nhận bằng form submit.")
-        component = next(c for c in record.components if c["id"] == action.source_component_id)
-        if component["component"] != "form":
-            raise HTTPException(status_code=422, detail="Business action requires a form")
         try:
             value = action.context.get("value")
             if not isinstance(value, dict):
                 raise ValueError("Form value must be an object")
-            children = set(component.get("children", []))
-            field_names = {field.get("value", {}).get("@path", "").split("/")[-1]
-                           for field in record.components if field["id"] in children}
-            if set(value) - field_names or set(value) - set(definition.payload_schema.model_fields):
+            if set(value) - set(definition.payload_schema.model_fields):
                 raise ValueError("Unknown form fields")
             payload = definition.payload_schema.model_validate(value)
         except ValidationError as exc:
+            logger.warning("A2UI_ACTION_PAYLOAD_INVALID | errors=%s | context=%s",
+                           scrub_sensitive_data(exc.errors(include_input=False, include_context=False, include_url=False)),
+                           request_log_metadata())
             raise HTTPException(status_code=422, detail={
                 "message": "Kiểm tra lại thông tin ghi danh.",
                 "fieldErrors": {str(error["loc"][0]): "Giá trị không hợp lệ." for error in exc.errors()},
@@ -280,9 +283,13 @@ class GenerativeUiService:
         result = await definition.handler(payload)
         if result.get("status") != "REGISTERED":
             code = result.get("statusCode")
-            raise HTTPException(status_code=code if code in (401, 403) else 422,
-                                detail=result.get("message", "Không ghi danh được. Vui lòng thử lại."))
-        return result["message"]
+            logger.warning("A2UI_ACTION_BUSINESS_FAILED | businessStatus=%s | javaStatus=%s | reason=%s | context=%s",
+                           result.get("status"), code, scrub_sensitive_data(result.get("message")),
+                           request_log_metadata())
+            raise HTTPException(status_code=code if isinstance(code, int) and 400 <= code <= 599 else 422,
+                                detail={"message": result.get("message", "Không ghi danh được. Vui lòng thử lại."), "code": result.get("code"), "fieldErrors": {}})
+        return {"kind": "BUSINESS_ACTION", "status": result["status"], "message": result["message"],
+                "code": result.get("code") or "", "completed": True}
 
     @property
     def manifest(self):

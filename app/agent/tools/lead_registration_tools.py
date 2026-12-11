@@ -51,11 +51,7 @@ async def register_lead(full_name: str, phone_number: str, birth_date: str, emai
         async with JavaLeadClient(settings.JAVA_CLOUD_BASE_URL, settings.JAVA_REQUEST_TIMEOUT_SECONDS,
                                   ctx.user_access_token, ctx.tenant_id, settings.INTERNAL_GATEWAY_TOKEN) as client:
             result = await client.create(request.model_dump(mode="json", exclude_none=True))
-        return {"status": "REGISTERED", **result, "message": "Ghi danh đã được ghi nhận; yêu cầu lặp lại không tạo thêm Lead."}
+        return result
     except JavaLeadError as exc:
-        message = "Không ghi nhận được ghi danh. Vui lòng thử lại hoặc liên hệ nhân viên."
-        if exc.status_code in (401, 403):
-            message = "Phiên đăng nhập không hợp lệ hoặc không thuộc trung tâm đang chọn. Vui lòng đăng nhập lại."
-        return {"status": "FAILED", "statusCode": exc.status_code, "message": message}
-
-
+        return {"status": "FAILED", "statusCode": exc.status_code or 503,
+                "message": exc.message, "code": exc.code}

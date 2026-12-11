@@ -7,7 +7,7 @@ from typing import Annotated, Any
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from app.core.config import settings
 from app.core.ingestion_runtime import get_service_container
@@ -15,6 +15,7 @@ from app.core.tenant_context import TrustedTenantContext, require_internal_tenan
 from app.db.session import AsyncSessionLocal
 from app.services.knowledge.document_extractor import extract_text_from_document
 from app.services.knowledge.governance_pipeline import CandidateFact
+from app.services.knowledge.fact_mapper import Layer2FactMapper
 from app.services.knowledge.knowledge_store import TenantKnowledgeStore
 from app.services.knowledge.workflow_service import (
     KnowledgeItemRecord,
@@ -91,19 +92,6 @@ _FORM_ENTITY_SCOPE: dict[str, tuple[str, str]] = {
     "discount-rule": ("discount_rule", "tuition_and_discount"),
 }
 
-_FORM_PRIMARY_PREDICATE: dict[str, str] = {
-    "center-profile": "history",
-    "facility-item": "description",
-    "policy-rule": "summary",
-    "class-suitability": "curriculum_summary",
-    "enrollment-step": "description",
-    "taekwondo-concept": "description",
-    "poomsae": "description",
-    "belt-rank": "exam_requirements",
-    "discount-rule": "discount_value",
-}
-
-
 _FORM_AUTO_CODE_FIELD: dict[str, tuple[str, str]] = {
     "policy-rule": ("policy_code", "policy"),
     "class-suitability": ("profile_code", "profile"),
@@ -122,8 +110,8 @@ def _prepare_form_submission(
 ) -> tuple[str, str, str, list[CandidateFact], dict[str, Any]]:
     if form_type not in _FORM_ENTITY_SCOPE:
         raise HTTPException(status_code=404, detail=f"Unknown knowledge form type: {form_type}")
-    entity_type, default_scope = _FORM_ENTITY_SCOPE[form_type]
-    sanitized_payload = {**payload, "tenant_id": ctx.tenant_id}
+    sanitized_payload = {k: v for k, v in payload.items() if k != "_graph_sync"}
+    sanitized_payload["tenant_id"] = ctx.tenant_id
     if form_type == "center-profile":
         # A center has exactly one profile per tenant; legacy clients must not
         # persist the retired user-managed profile code.
@@ -138,36 +126,22 @@ def _prepare_form_submission(
                 sanitized_payload[code_field] = f"{prefix}-{item_id or uuid4()}"
         elif not str(sanitized_payload.get(code_field) or "").strip():
             sanitized_payload[code_field] = f"{prefix}-{uuid4()}"
+    try:
+        mapped, sanitized_payload, facts = Layer2FactMapper().prepare_form(form_type, sanitized_payload)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=exc.errors(include_context=False)) from exc
     title = str(
         sanitized_payload.get("title")
         or sanitized_payload.get("name")
         or sanitized_payload.get("policy_code")
         or sanitized_payload.get("step_code")
         or sanitized_payload.get("rule_code")
+        or sanitized_payload.get("profile_code")
         or form_type
     )
-    summary_text = str(
-        sanitized_payload.get("summary")
-        or sanitized_payload.get("description")
-        or sanitized_payload.get("history")
-        or title
-    )
-    primary_predicate = _FORM_PRIMARY_PREDICATE.get(form_type, "summary")
-    facts = [
-        CandidateFact(
-            fact_id=f"{ctx.tenant_id}:{form_type}:{title}",
-            entity_type=entity_type,
-            property_name=primary_predicate,
-            predicate=primary_predicate,
-            fact_type="PROPERTY",
-            subject_key=f"{ctx.tenant_id}:{entity_type}:{title}",
-            source_type="FORM",
-            form_type=form_type,
-            statement=f"{title}: {summary_text}",
-            scope_key=default_scope,
-        )
-    ]
-    return default_scope, title, summary_text, facts, sanitized_payload
+    # Safety gates must inspect all submitted fields, not just one summary.
+    summary_text = "\n".join(fact.statement for fact in facts)
+    return mapped.scope_key, title, summary_text, facts, sanitized_payload
 
 
 @router.post("/forms/{form_type}", status_code=status.HTTP_202_ACCEPTED)

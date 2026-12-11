@@ -19,6 +19,27 @@ from app.schemas.knowledge import (
     PoomsaeFormRequest,
     TaekwondoConceptFormRequest,
 )
+from app.services.ontology.seeds.layer2_core import LAYER_2_PROPERTIES
+
+
+def _display_field_value(value: Any) -> str:
+    """Readable knowledge statements; exact JSON types live in fact.value."""
+    if value is None:
+        return "Chưa thiết lập"
+    if isinstance(value, bool):
+        return "Có" if value else "Không"
+    if isinstance(value, list):
+        return "; ".join(_display_field_value(item) for item in value) if value else "Không có"
+    if isinstance(value, dict):
+        labels = {
+            "method": "Phương thức", "account_name": "Tên tài khoản",
+            "account_number": "Số tài khoản", "bank_name": "Ngân hàng",
+            "note": "Ghi chú", "title": "Tên", "sessions": "Số buổi",
+            "monday": "Thứ hai", "tuesday": "Thứ ba", "wednesday": "Thứ tư",
+            "thursday": "Thứ năm", "friday": "Thứ sáu", "saturday": "Thứ bảy", "sunday": "Chủ nhật",
+        }
+        return "; ".join(f"{labels.get(key, key)}: {_display_field_value(item)}" for key, item in value.items()) if value else "Không có"
+    return str(value)
 
 
 def _stable_key(tenant_id: str, entity_type: str, identity: str) -> str:
@@ -44,6 +65,70 @@ def _course_ref(course_id: Any) -> BusinessRef:
 
 class Layer2FactMapper:
     """Maps validated Admin Pydantic forms into Ontology-compliant KnowledgeFactRecords."""
+
+    def prepare_form(
+        self, form_type: str, payload: dict[str, Any]
+    ) -> tuple[KnowledgeFactRecord, dict[str, Any], list[Any]]:
+        """Validate the public form contract and emit every field, including clears.
+
+        Business IDs remain references governed by relationship predicates; they
+        never become editable properties of Java-owned entities.
+        """
+        forms = {
+            "center-profile": (CenterProfileFormRequest, self.map_center_profile),
+            "facility-item": (FacilityItemFormRequest, self.map_facility_item),
+            "policy-rule": (PolicyRuleFormRequest, self.map_policy_rule),
+            "class-suitability": (ClassSuitabilityFormRequest, self.map_class_suitability),
+            "enrollment-step": (EnrollmentStepFormRequest, self.map_enrollment_step),
+            "taekwondo-concept": (TaekwondoConceptFormRequest, self.map_taekwondo_concept),
+            "poomsae": (PoomsaeFormRequest, self.map_poomsae),
+            "belt-rank": (BeltRankFormRequest, self.map_belt_rank),
+            "discount-rule": (DiscountRuleFormRequest, self.map_discount_rule),
+        }
+        schema, map_form = forms[form_type]
+        form = schema.model_validate(payload, extra="forbid")
+        record = map_form(form)
+        normalized = form.model_dump(mode="json")
+        from app.services.knowledge.governance_pipeline import CandidateFact
+
+        relationship_fields = {
+            "center-profile": {"branch_ids": "describes_branch"},
+            "facility-item": {"branch_id": "located_at_branch"},
+            "policy-rule": {"branch_ids": "applies_to_branch"},
+            "class-suitability": {"course_id": "profiles_course", "training_plan_ids": "profiles_plan"},
+            "enrollment-step": {"training_plan_ids": "applies_to_plan"},
+            "belt-rank": {"required_concepts": "requires_concept", "required_poomsae": "requires_poomsae", "next_rank_name": "next_rank"},
+            "discount-rule": {"applicable_plan_ids": "applies_to_plan", "branch_ids": "applies_to_branch"},
+        }.get(form_type, {})
+        title = normalized.get("title") or normalized.get("name") or normalized.get("profile_code")
+        labels = {spec[0]: spec[6] for spec in LAYER_2_PROPERTIES[record.entity_type]}
+        labels.update({
+            "branch_ids": "Các cơ sở áp dụng (mã)", "branch_id": "Cơ sở áp dụng (mã)",
+            "course_id": "Lớp học áp dụng (mã)", "training_plan_ids": "Các gói đào tạo áp dụng (mã)",
+            "applicable_plan_ids": "Các gói học ưu đãi (mã)", "required_concepts": "Kỹ thuật yêu cầu",
+            "required_poomsae": "Bài quyền yêu cầu", "next_rank_name": "Cấp đai tiếp theo",
+        })
+        facts = []
+        for field_name, value in normalized.items():
+            if field_name == "tenant_id":
+                continue
+            predicate = relationship_fields.get(field_name, field_name)
+            rendered = _display_field_value(value)
+            facts.append(CandidateFact(
+                fact_id=f"{record.tenant_id}:{form_type}:{record.entity_key}:{field_name}",
+                entity_type=record.entity_type,
+                property_name=predicate,
+                predicate=predicate,
+                fact_type="RELATIONSHIP" if field_name in relationship_fields else "PROPERTY",
+                subject_key=record.entity_key,
+                source_type="FORM",
+                form_type=form_type,
+                statement=f"{title} — {labels[field_name]}: {rendered}",
+                scope_key=record.scope_key,
+                field_name=field_name,
+                value=value,
+            ))
+        return record, normalized, facts
 
     def map_center_profile(self, form: CenterProfileFormRequest) -> KnowledgeFactRecord:
         # One center profile exists per tenant.  The final component is an
