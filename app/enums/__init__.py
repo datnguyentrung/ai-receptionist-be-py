@@ -1,13 +1,5 @@
-"""Centralized Enums for the application."""
+"""Domain enums package."""
 
-from app.enums.agent_error_code import *
-from app.enums.face_embedding_error_code import *
-from app.enums.ingestion_status import (
-    IngestionJobStatus,
-    SourceVersionStatus,
-)
+from app.enums.chat_enum import ChatStatus
 
-__all__ = [
-    "IngestionJobStatus",
-    "SourceVersionStatus",
-]
+__all__ = ["ChatStatus"]

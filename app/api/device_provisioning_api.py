@@ -18,25 +18,12 @@ PAIRING_TTL_SECONDS = 90
 _pairing_sessions: dict[str, dict[str, Any]] = {}
 
 
-class Esp32ClaimRequest(BaseModel):
-    code: str = Field(min_length=8, max_length=256)
-    hardwareId: str = Field(min_length=4, max_length=128)
-    firmwareVersion: str | None = Field(default=None, max_length=100)
-    hardwareVersion: str | None = Field(default=None, max_length=100)
-
-
-class FogClaimRequest(BaseModel):
-    code: str = Field(min_length=8, max_length=256)
-
-
-class Esp32PairingStartRequest(BaseModel):
-    hardwareId: str = Field(min_length=4, max_length=128)
-    firmwareVersion: str | None = Field(default=None, max_length=100)
-    hardwareVersion: str | None = Field(default=None, max_length=100)
-
-
-class Esp32PairingApprovalRequest(BaseModel):
-    code: str = Field(min_length=8, max_length=256)
+from app.schemas.device_provisioning_schema import (
+    Esp32ClaimRequest,
+    Esp32PairingApprovalRequest,
+    Esp32PairingStartRequest,
+    FogClaimRequest,
+)
 
 
 def _lan_client(request: Request) -> str:

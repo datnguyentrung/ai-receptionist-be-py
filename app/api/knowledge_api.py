@@ -52,32 +52,12 @@ _workflow_service = KnowledgeWorkflowService(
 )
 
 
-class RichTextKnowledgeRequest(BaseModel):
-    scope_key: str = Field(min_length=1)
-    title: str = Field(min_length=1)
-    content: str = Field(min_length=1)
-    effective_from: date | None = None
-    effective_to: date | None = None
-
-
-class FaqKnowledgeRequest(BaseModel):
-    scope_key: str = Field(min_length=1)
-    question: str = Field(min_length=1)
-    answer: str = Field(min_length=1)
-    effective_from: date | None = None
-    effective_to: date | None = None
-
-
-class ReviewActionRequest(BaseModel):
-    reason: str | None = None
-
-
-class SchemaProposalCreateRequest(BaseModel):
-    proposal_type: str = Field(min_length=1)
-    technical_name: str = Field(min_length=1)
-    scope_key: str = Field(min_length=1)
-    entity_type: str | None = None
-    reason: str = ""
+from app.schemas.knowledge.requests import (
+    FaqKnowledgeRequest,
+    ReviewActionRequest,
+    RichTextKnowledgeRequest,
+    SchemaProposalCreateRequest,
+)
 
 
 _FORM_ENTITY_SCOPE: dict[str, tuple[str, str]] = {

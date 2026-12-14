@@ -1,3 +1,8 @@
+"""FastAPI Router quản lý lịch sử hội thoại (Chat Persistence CRUD).
+
+Cung cấp các API liệt kê, tạo, xem chi tiết, đổi tên, xóa cuộc trò chuyện và claim lịch sử từ guest sang user.
+"""
+
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
@@ -54,6 +59,11 @@ def _to_message_out(msg) -> ChatMessageOut:
     )
 
 
+"""
+GET /api/v1/chat/conversations
+
+Lấy danh sách cuộc trò chuyện của user hoặc guest hiện tại, hỗ trợ tìm kiếm (`q`) và phân trang (`limit`, `offset`).
+"""
 @router.get("/conversations", response_model=ChatConversationListOut)
 async def list_conversations(
     q: str | None = Query(default=None),
@@ -76,6 +86,11 @@ async def list_conversations(
     )
 
 
+"""
+POST /api/v1/chat/conversations
+
+Tạo mới một cuộc trò chuyện (kèm `title` tùy chọn) gắn với tenant và user/guest hiện tại.
+"""
 @router.post(
     "/conversations",
     response_model=ChatConversationOut,
@@ -92,6 +107,11 @@ async def create_conversation(
     return _to_conversation_out(conv)
 
 
+"""
+GET /api/v1/chat/conversations/{conversation_id}
+
+Lấy chi tiết cuộc trò chuyện và danh sách tin nhắn đã lưu bên trong (có phân trang `limit`, `offset`).
+"""
 @router.get("/conversations/{conversation_id}", response_model=ChatConversationDetailOut)
 async def get_conversation(
     conversation_id: str,
@@ -115,6 +135,11 @@ async def get_conversation(
     )
 
 
+"""
+PATCH /api/v1/chat/conversations/{conversation_id}
+
+Đổi tên (`title`) của một cuộc trò chuyện.
+"""
 @router.patch("/conversations/{conversation_id}", response_model=ChatConversationOut)
 async def rename_conversation(
     conversation_id: str,
@@ -129,6 +154,11 @@ async def rename_conversation(
     return _to_conversation_out(conv)
 
 
+"""
+DELETE /api/v1/chat/conversations/{conversation_id}
+
+Xóa một cuộc trò chuyện (trả về `204 No Content`).
+"""
 @router.delete("/conversations/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_conversation(
     conversation_id: str,
@@ -138,6 +168,11 @@ async def delete_conversation(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+"""
+POST /api/v1/chat/conversations/claim
+
+Sau khi user đăng nhập, dùng `guestToken` để chuyển toàn bộ hội thoại lúc còn là guest sang tài khoản user đó (cùng tenant).
+"""
 @router.post("/conversations/claim", response_model=ClaimGuestConversationsResponse)
 async def claim_guest_conversations(
     payload: ClaimGuestConversationsRequest,
