@@ -83,14 +83,22 @@ async def _get_or_create_active_version(
 
 
 async def seed_ontology_in_session(
-    session: AsyncSession, version_code: str = ONTOLOGY_VERSION_CODE
+    session: AsyncSession, version_code: str = ONTOLOGY_VERSION_CODE,
+    *, target_version: OntologyVersion | None = None, reconcile_business: bool = False,
 ) -> dict[str, Any]:
     """Idempotently ensure Layer 1 & Layer 2 definitions exist in PostgreSQL.
 
     Additive-only: never overwrites existing active entities, properties, or
     relationships that an admin may have customized, and never creates duplicates.
     """
-    version, created_version = await _get_or_create_active_version(session, version_code)
+    if target_version is not None:
+        if target_version.status != OntologyVersionStatus.DRAFT:
+            raise ValueError("Catalog reconciliation requires an isolated DRAFT")
+        version, created_version = target_version, False
+    else:
+        if reconcile_business:
+            raise ValueError("Never reconcile the ACTIVE schema in place")
+        version, created_version = await _get_or_create_active_version(session, version_code)
 
     existing_entities = list(
         (
@@ -115,7 +123,11 @@ async def seed_ontology_in_session(
         enriched_meta = {**spec["metadata"], **gov.to_compiled_dict()}
         if name in entity_by_name:
             existing_entity = entity_by_name[name]
-            if "sourceOfTruth" not in (existing_entity.metadata_ or {}):
+            if reconcile_business and name in l1_names:
+                existing_entity.metadata_ = {**(existing_entity.metadata_ or {}), **enriched_meta}
+                existing_entity.description = spec["description"]
+                existing_entity.identity_strategy = spec["identity_strategy"]
+            elif "sourceOfTruth" not in (existing_entity.metadata_ or {}):
                 existing_entity.metadata_ = enriched_meta
             continue
         entity = OntologyEntityType(
@@ -167,7 +179,13 @@ async def seed_ontology_in_session(
             }
             if prop_name in existing_props:
                 existing_prop = existing_props[prop_name]
-                if "governance" not in (existing_prop.constraints or {}):
+                if reconcile_business and entity_name in l1_names:
+                    existing_prop.data_type = data_type
+                    existing_prop.required = required
+                    existing_prop.multi_value = multi_value
+                    existing_prop.description = description
+                    existing_prop.constraints = merged_constraints
+                elif "governance" not in (existing_prop.constraints or {}):
                     existing_prop.constraints = merged_constraints
                 continue
             session.add(

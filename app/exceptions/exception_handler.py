@@ -6,6 +6,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.core.config import settings
+from app.core.observability import scrub_sensitive_data
 from app.enums.face_embedding_error_code import FaceEmbeddingErrorCode
 from app.exceptions.face_embedding_exception import FaceEmbeddingException
 from app.schemas.face_embedding_schema import FaceEmbeddingResponse
@@ -48,6 +49,12 @@ async def face_embedding_validation_exception_handler(
     request: Request,
     exc: RequestValidationError,
 ):
+    if request.url.path == "/api/v1/agent/actions":
+        # Log locations/types only, never request body or rejected input values.
+        errors = [{"loc": error["loc"], "type": error["type"], "msg": error["msg"]}
+                  for error in exc.errors()]
+        logger.warning("A2UI_ACTION_REJECTED | requestId=%s | stage=request_schema | status=422 | errors=%s",
+                       getattr(request.state, "request_id", None), scrub_sensitive_data(errors))
     if request.url.path == "/face-embeddings":
         return build_face_embedding_error_response(
             FaceEmbeddingErrorCode.INVALID_IMAGE_FILE

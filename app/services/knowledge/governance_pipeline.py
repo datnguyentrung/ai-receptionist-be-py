@@ -39,6 +39,9 @@ class CandidateFact(BaseModel):
     scope_key: str
     is_reference_only: bool = False
     business_ref_candidates: list[dict[str, Any]] = Field(default_factory=list)
+    # Structured form fields retain their JSON type through SQL and Neo4j.
+    field_name: str | None = None
+    value: Any = None
 
 
 class RejectedFact(BaseModel):
@@ -75,6 +78,7 @@ _PROFANITY_PATTERN = re.compile(
 _PII_PATTERN = re.compile(
     r"(?i)(?:\b(?:cccd|cmnd|số\s*tài\s*khoản\s*cá\s*nhân|mật\s*khẩu)\b|\b0\d{11}\b|\b\d{12}\b)"
 )
+_UUID_PATTERN = re.compile(r"(?i)\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b")
 _DOMAIN_KEYWORDS = re.compile(
     r"(?i)\b(?:taekwondo|võ|đai|quyền|poomsae|sparring|đối\s*kháng|học\s*viên|hlv|huấn\s*luyện|lớp|học\s*thử|học\s*phí|trung\s*tâm|cơ\s*sở|thảm|nhập\s*học|tuyển\s*sinh|trại\s*hè|kỷ\s*luật|thể\s*lực|đăng\s*ký|ưu\s*đãi|bảo\s*lưu|nội\s*quy)\b"
 )
@@ -137,7 +141,9 @@ class ContentSafetyGate:
                 quarantined,
             )
 
-        pii_match = _PII_PATTERN.search(cleaned)
+        # UUID business references may have a 12-digit tail; that tail is not
+        # an identity-document number. Continue checking all other content.
+        pii_match = _PII_PATTERN.search(_UUID_PATTERN.sub("", cleaned))
         if pii_match:
             quarantined.append(pii_match.group(0))
             return (
@@ -245,6 +251,15 @@ class ConflictValidator:
         for cand in candidates:
             cand_nums = set(re.findall(r"\b\d+\b", cand.statement))
             for pub in published_facts:
+                if cand.field_name:
+                    # Numeric values in different form fields/entities are not
+                    # contradictory policies (e.g. min_age vs. max_age).
+                    if (
+                        pub.get("subject_key") != cand.subject_key
+                        or pub.get("field_name") != cand.field_name
+                        or pub.get("fact_id") == cand.fact_id
+                    ):
+                        continue
                 if pub.get("entity_type") != cand.entity_type:
                     continue
                 if pub.get("scope_key") != cand.scope_key:
@@ -305,7 +320,11 @@ class KnowledgeGovernancePipeline:
         # segments when safe, in-domain segments exist (except prompt injection which quarantines whole doc).
         working_facts = list(candidate_facts)
         if safety_outcome.severity == GateSeverity.QUARANTINE:
-            if safety_outcome.code == "PROMPT_INJECTION_DETECTED" or len(candidate_facts) <= 1:
+            if (
+                safety_outcome.code == "PROMPT_INJECTION_DETECTED"
+                or len(candidate_facts) <= 1
+                or any(f.source_type == "FORM" for f in candidate_facts)
+            ):
                 return GovernanceEvaluation(
                     tenant_id=tenant_id,
                     overall_severity=GateSeverity.QUARANTINE,

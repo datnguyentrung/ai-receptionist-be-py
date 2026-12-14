@@ -360,16 +360,33 @@ class DatasetRegistry:
         sample_truncated = dataset.truncated or (
             len(dataset.records) > len(projected_rows)
         )
+        present_paths = {k for row in projected_rows for k in row}
+        projected_fields = []
+        for f in dataset.fields:
+            if not (f.displayable and not f.sensitive):
+                continue
+            if projected_rows and f.path not in present_paths:
+                continue
+            field_dict = f.model_dump(by_alias=True, exclude_none=True)
+            if projected_rows and sample_truncated and f.data_type in {"string", "boolean", "integer"}:
+                preview_distinct: list[str | int | float | bool] = []
+                for row in projected_rows:
+                    val = row.get(f.path)
+                    if isinstance(val, (str, int, float, bool)) and val not in preview_distinct:
+                        if isinstance(val, str) and len(val) > 80:
+                            continue
+                        preview_distinct.append(val)
+                    if len(preview_distinct) > 20:
+                        preview_distinct = []
+                        break
+                field_dict["distinctValues"] = preview_distinct
+            projected_fields.append(field_dict)
         return {
             "datasetRef": dataset.dataset_id,
             "source": dataset.source_tool,
             "entityType": dataset.entity_type,
             "branchId": dataset.branch_id,
-            "fields": [
-                f.model_dump(by_alias=True, exclude_none=True)
-                for f in dataset.fields
-                if f.displayable and not f.sensitive
-            ],
+            "fields": projected_fields,
             "records": projected_rows,
             "sampleCount": len(projected_rows),
             "totalCount": dataset.total_count,

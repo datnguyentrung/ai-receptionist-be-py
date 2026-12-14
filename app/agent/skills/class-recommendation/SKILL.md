@@ -31,3 +31,8 @@ Mục tiêu của skill này là thu thập đủ thông tin đầu vào của h
 
 4. **Đề xuất bước tiếp theo**
    - Gợi ý phụ huynh đăng ký học thử để bé/học viên trải nghiệm thực tế (chuyển sang skill `trial-consultation`).
+
+
+## Hợp đồng Java hiện tại
+
+Gói tư vấn đọc từ /training-plans ACTIVE, thuộc đúng một Course và có quota REQUIRED/STANDARD. Danh mục gói không xác nhận lịch đăng ký theo ngày; không tự gọi registration-catalog cần quyền mua hàng.

@@ -5,6 +5,7 @@ import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, ClassVar, Protocol
 
@@ -108,6 +109,7 @@ class BatchModel(Protocol):
 _PROMPTS_DIRECTORY = Path(__file__).with_name("prompts")
 
 
+@lru_cache(maxsize=16)
 def _load_instruction(name: str) -> str:
     return (_PROMPTS_DIRECTORY / name).read_text(encoding="utf-8").strip()
 
@@ -132,7 +134,9 @@ def _contract_from_scope(scope: Any) -> dict[str, Any] | None:
     if not isinstance(scope, dict):
         return None
     try:
-        return build_entity_extraction_contract(OntologyProjection.model_validate(scope))
+        return build_entity_extraction_contract(
+            OntologyProjection.model_validate(scope)
+        )
     except Exception:  # noqa: BLE001 - Test doubles and legacy callers may expose only a scope summary.
         return None
 
@@ -208,6 +212,9 @@ class _ModelLlmFallback:
 def _single_turn_agent(
     name: str, instruction: str, output_schema: type[IngestionModel], model: str
 ) -> Agent:
+    ui_policy = _load_instruction(f"{name}/a2ui_agent.xml")
+    if ui_policy not in instruction:
+        instruction += "\n\n" + ui_policy
     return Agent(
         name=name,
         model=Gemini(
@@ -239,7 +246,9 @@ class AdkBatchModel:
     def __init__(self) -> None:
         self._selector = AgentTool(
             _single_turn_agent(
-                "ingestion_scope_selector", _SELECTOR_INSTRUCTION, ScopeSelectionOutput,
+                "ingestion_scope_selector",
+                _SELECTOR_INSTRUCTION,
+                ScopeSelectionOutput,
                 _model_for_role("routing"),
             ),
             include_plugins=True,
@@ -288,7 +297,9 @@ class AdkBatchModel:
                 },
                 tool_context=tool_context,
             )
-            return result if isinstance(result, output) else output.model_validate(result)
+            return (
+                result if isinstance(result, output) else output.model_validate(result)
+            )
         except Exception as exc:
             fallback_model = (settings.GOOGLE_ADK_FALLBACK or "").strip()
             agent = getattr(tool, "agent", None)
@@ -296,7 +307,8 @@ class AdkBatchModel:
             instruction = getattr(agent, "instruction", None)
             err_text = str(exc)
             is_overloaded = any(
-                code in err_text for code in ("503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED")
+                code in err_text
+                for code in ("503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED")
             )
             if (
                 fallback_model
@@ -322,7 +334,11 @@ class AdkBatchModel:
                     },
                     tool_context=tool_context,
                 )
-                return result if isinstance(result, output) else output.model_validate(result)
+                return (
+                    result
+                    if isinstance(result, output)
+                    else output.model_validate(result)
+                )
             log_ingestion_event(
                 "BATCH_MODEL_FAILURE",
                 request={
@@ -497,7 +513,10 @@ class BatchExecutionModule:
                     prepared.batch.scope_keys, prepared.catalog_keys
                 )
                 rep_ctx = repair_context(prepared.batch)
-                if rep_ctx is not None and bool(prepared.batch.validation_attempts < operations.MAX_BATCH_VALIDATION_ATTEMPTS):
+                if rep_ctx is not None and bool(
+                    prepared.batch.validation_attempts
+                    < operations.MAX_BATCH_VALIDATION_ATTEMPTS
+                ):
                     strategy = "direct_repair"
                     repair_scope = (
                         await operations.load_scope(
@@ -517,8 +536,8 @@ class BatchExecutionModule:
                         **rep_ctx,
                     }
                     repair_payload["modelAssignments"] = model_assignments()
-                    repair_payload["requiredCoverageUpdates"] = _required_coverage_updates(
-                        prepared.batch
+                    repair_payload["requiredCoverageUpdates"] = (
+                        _required_coverage_updates(prepared.batch)
                     )
                     contract = repair_payload["entityExtractionContract"]
                     if isinstance(contract, dict) and contract.get("contractHash"):
@@ -688,10 +707,12 @@ class BatchExecutionModule:
                     )
 
             if result.get("stage") == "schema_gap_candidate":
-                workspace = await prepared.container.repository.block_batch_for_proposal(
-                    ingestion_id,
-                    batch_index,
-                    result["errors"],
+                workspace = (
+                    await prepared.container.repository.block_batch_for_proposal(
+                        ingestion_id,
+                        batch_index,
+                        result["errors"],
+                    )
                 )
                 result = {
                     **result,
@@ -1012,9 +1033,7 @@ class BatchExecutionModule:
             extraction,
             prior_fact_available=prior_fact_available,
             semantic_gate=build_semantic_gate(
-                _ModelLlmFallback(
-                    self._model, tool_context, prepared.batch.batch_index
-                )
+                _ModelLlmFallback(self._model, tool_context, prepared.batch.batch_index)
             ),
         )
         return self._result_and_state(

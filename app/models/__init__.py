@@ -1,3 +1,9 @@
+from .chat import (
+    ChatConversation,
+    ChatMessage,
+    ChatMessageStatus,
+    ChatRole,
+)
 from .ingestion_commit_approval import (
     IngestionCommitApproval,
     IngestionKnowledgeRevision,
@@ -36,6 +42,10 @@ from .ontology_version import (
 )
 
 __all__ = [
+    "ChatConversation",
+    "ChatMessage",
+    "ChatMessageStatus",
+    "ChatRole",
     "IngestionCommitApproval",
     "IngestionEntityResolutionReview",
     "IngestionFactConflict",

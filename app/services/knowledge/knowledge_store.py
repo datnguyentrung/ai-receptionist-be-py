@@ -157,6 +157,8 @@ class TenantKnowledgeStore:
             raise ValueError("Cannot publish to Neo4j without vetted accepted_facts")
 
         sanitized_text = "\n".join(fact_statements)
+        # Persist only fields that survived governance, never raw form payloads.
+        properties = {f["field_name"]: f.get("value") for f in facts if f.get("field_name")}
         texts_to_embed = [sanitized_text] + fact_statements
         embeddings: list[list[float]] = []
         if self._embedding_provider is not None:
@@ -170,6 +172,11 @@ class TenantKnowledgeStore:
                 "factId": f"{tenant_id}:{item_id}:fact:{idx}",
                 "statement": str(f.get("statement", "")),
                 "entityType": str(f.get("entity_type") or "policy_rule"),
+                "fieldName": f.get("field_name"),
+                "predicate": f.get("predicate") or f.get("property_name"),
+                "factType": f.get("fact_type", "PROPERTY"),
+                "subjectKey": f.get("subject_key"),
+                "valueJson": json.dumps(f.get("value"), ensure_ascii=False) if f.get("field_name") else None,
                 "embedding": embeddings[idx + 1] if (idx + 1) < len(embeddings) else None,
             }
             for idx, f in enumerate(facts)
@@ -188,6 +195,7 @@ class TenantKnowledgeStore:
             v.effectiveTo = $effective_to,
             v.committedAt = datetime(),
             v.updatedAt = datetime()
+        SET v.propertiesJson = $properties_json
         WITH v
         OPTIONAL MATCH (v)-[:ASSERTS_FACT]->(old_fact:TaekwondoKnowledgeFact {tenantId: $tenant_id})
         DETACH DELETE old_fact
@@ -211,6 +219,11 @@ class TenantKnowledgeStore:
             MERGE (fact:TaekwondoKnowledgeFact {tenantId: $tenant_id, factId: f.factId})
             SET fact.statement = f.statement,
                 fact.factType = f.entityType,
+                fact.fieldName = f.fieldName,
+                fact.predicate = f.predicate,
+                fact.fieldType = f.factType,
+                fact.subjectKey = f.subjectKey,
+                fact.valueJson = f.valueJson,
                 fact.versionId = $item_id,
                 fact.scopeKey = $scope_key,
                 fact.scopeKeys = [$scope_key],
@@ -237,6 +250,7 @@ class TenantKnowledgeStore:
                 chunk_id=chunk_id,
                 chunk_embedding=chunk_embedding,
                 facts=facts_payload,
+                properties_json=json.dumps(properties, ensure_ascii=False),
             )
             row = await result.single()
             return {
@@ -254,7 +268,7 @@ class TenantKnowledgeStore:
         OPTIONAL MATCH (v)-[:HAS_CHUNK]->(c:TaekwondoChunk {tenantId: $tenant_id})
         OPTIONAL MATCH (v)-[:ASSERTS_FACT]->(f:TaekwondoKnowledgeFact {tenantId: $tenant_id})
         DETACH DELETE f, c, v
-        RETURN count(v) AS deletedCount
+        RETURN count(DISTINCT v) AS deletedCount
         """
         async with self._driver.session(database=self._database) as session:
             result = await session.run(query, tenant_id=tenant_id, item_id=item_id)

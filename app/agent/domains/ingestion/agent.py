@@ -6,6 +6,7 @@ from google.adk.agents import Agent
 from google.genai import types
 
 from app.agent.adk.model_factory import create_model
+from app.generative_ui.instruction import compose_instruction
 from app.agent.domains.ingestion.context_filter import compact_ingestion_before_model
 from app.agent.skills.ingestion.ingestion import build_skill
 from app.agent.skills.ingestion.tools import get_tools
@@ -28,7 +29,7 @@ def create_ingestion_agent() -> Agent:
             "Agent quản lý và thực thi quy trình ingestion tài liệu, "
             "trích xuất tri thức, ontology và kho dữ liệu Taekwondo."
         ),
-        instruction=instruction,
+        instruction=compose_instruction(instruction, agent_name="INGESTION_AGENT"),
         tools=get_tools(),
         before_model_callback=compact_ingestion_before_model,
         generate_content_config=types.GenerateContentConfig(

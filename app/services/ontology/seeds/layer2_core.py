@@ -369,15 +369,15 @@ LAYER_2_ALIASES: dict[str, tuple[str, ...]] = {
 LAYER_2_SCOPE_SPECS: dict[str, tuple[str, tuple[str, ...]]] = {
     "center_overview": (
         "Giới thiệu trung tâm, giờ mở cửa, cơ sở vật chất và kênh liên hệ mở rộng.",
-        ("center_profile", "facility_item", "policy_rule", "branch"),
+        ("center_profile", "facility_item", "policy_rule", "branch", "person", "position", "course_staff_assignment"),
     ),
     "admission_onboarding": (
         "Chính sách học thử, tư vấn chọn lớp theo độ tuổi/mục tiêu và quy trình đăng ký.",
-        ("policy_rule", "class_suitability_profile", "enrollment_step", "course", "training_plan", "branch"),
+        ("policy_rule", "class_suitability_profile", "enrollment_step", "course", "training_plan", "branch", "course_schedule", "class_schedule"),
     ),
     "training_knowledge": (
         "Kiến thức chuyên môn Taekwondo, lợi ích tập võ, giáo trình chi tiết và nội quy lớp học.",
-        ("taekwondo_concept", "poomsae", "class_suitability_profile", "policy_rule", "course", "training_plan", "branch"),
+        ("taekwondo_concept", "poomsae", "class_suitability_profile", "policy_rule", "course", "training_plan", "branch", "course_schedule", "class_schedule", "class_session", "course_staff_assignment"),
     ),
     "belt_and_exam": (
         "Hệ thống cấp đai, lộ trình thăng cấp và quy định thi lên đai.",
@@ -391,6 +391,9 @@ LAYER_2_SCOPE_SPECS: dict[str, tuple[str, tuple[str, ...]]] = {
 
 # Canonical mapping from the 17 FunctionTools to the 5 shared Knowledge Scopes
 TOOL_SCOPE_MAP: dict[str, str] = {
+    "search_admission_knowledge": "admission_onboarding",
+    "search_coach_information": "center_overview",
+    "search_additional_fees": "tuition_and_discount",
     # 12 Pure GraphRAG tools
     "search_trial_policy": "admission_onboarding",
     "search_center_knowledge": "center_overview",

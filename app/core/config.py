@@ -140,6 +140,8 @@ class Settings(BaseSettings):
     # JWT of a read-only Java service account used by ADK catalogue FunctionTools.
     JAVA_AGENT_API_TOKEN: str = ""
     JAVA_REQUEST_TIMEOUT_SECONDS: float = 10.0
+    SUPABASE_URL: str = ""
+    SUPABASE_PUBLISHABLE_KEY: str = ""
     INTERNAL_GATEWAY_TOKEN: str = ""
     # Knowledge form publication. This must be a real shared RabbitMQ URL in
     # deployed environments; localhost only works when the worker is local.

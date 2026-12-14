@@ -10,6 +10,7 @@ from google.adk.agents import Agent
 from google.adk.models.llm_request import LlmRequest
 
 from app.agent.adk.model_factory import create_model
+from app.agent.tools.catalog_contracts import JAVA_TOOL_CONTRACTS
 from app.generative_ui.data_tools import capture_data_tool
 from app.generative_ui.instruction import compose_instruction
 
@@ -61,10 +62,16 @@ def create_skill_domain_agent(
         "và tổng hợp câu trả lời từ dữ liệu đã có.\n"
         "Nếu tool trả `knowledgeContext`, dùng facts/passages trong đó làm bằng chứng tư vấn; "
         "records rỗng không có nghĩa là knowledgeContext không có dữ liệu.\n"
-        "Khi cần tra cứu nhiều thông tin độc lập và đã đủ tham số, ưu tiên gọi đồng thời các tool tương ứng trong cùng một lượt."
+        "Khi cần tra cứu nhiều thông tin độc lập và đã đủ tham số, ưu tiên gọi đồng thời các tool tương ứng trong cùng một lượt. "
+        "Trạng thái AUTHENTICATION_REQUIRED, FORBIDDEN, UNAVAILABLE, PLAN_SELECTION_REQUIRED hoặc DISCOUNT_NOT_VERIFIED "
+        "là giới hạn nguồn/tham số, không phải xác nhận không có dữ liệu hay đã hoàn tất nghiệp vụ. "
+        "Ghi danh JAVA_LOGIN_REQUIRED cần phiên Java; không dùng token dịch vụ để giả danh người dùng."
     )
 
-    base_provider = compose_instruction(full_instruction)
+    base_provider = compose_instruction(
+        full_instruction, agent_name=name,
+        tool_names=tuple(getattr(tool, "__name__", getattr(tool, "name", "")) for tool in additional_tools),
+    )
 
     async def instruction_provider(context: Any) -> str:
         text = await base_provider(context)
@@ -85,7 +92,6 @@ def create_skill_domain_agent(
         return text
 
     dedup_tools = list(dict.fromkeys(additional_tools))
-
     async def constrain_output(callback_context: Any, llm_request: LlmRequest) -> None:
         from app.generative_ui.invocation_context import current_presentation_invocation
         invocation = current_presentation_invocation()
@@ -95,6 +101,10 @@ def create_skill_domain_agent(
                 llm_request.config = types.GenerateContentConfig()
             llm_request.config.response_mime_type = "application/json"
 
+    for tool in dedup_tools:
+        contract = JAVA_TOOL_CONTRACTS.get(getattr(tool, "__name__", ""))
+        if contract is not None:
+            tool.__java_api_contract__ = contract
     return Agent(
         name=name,
         model=create_model(),

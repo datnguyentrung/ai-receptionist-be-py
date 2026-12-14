@@ -26,3 +26,8 @@ Mục tiêu của skill này là hướng dẫn phụ huynh/học viên hình th
 
 4. **Hỗ trợ tiếp theo**
    - Hỏi xem phụ huynh có cần tính lại học phí theo gói (skill `discount-consultation`) hoặc cần liên hệ trực tiếp bộ phận lễ tân/kế toán để xác nhận giao dịch không.
+
+
+## Hợp đồng Java hiện tại
+
+Mọi kết quả calculate_tuition là ước tính; giao dịch, số dư, mua gói và số tiền chốt thuộc Java Finance. Không tự tạo giao dịch từ Tool tra cứu.

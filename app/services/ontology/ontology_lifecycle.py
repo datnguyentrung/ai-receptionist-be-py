@@ -507,6 +507,32 @@ class OntologyLifecycle:
         await self._cache.refresh()
         return target
 
+    async def sync_java_catalog(self, *, apply: bool = False) -> dict[str, Any]:
+        """Preview or publish a clone matching the Java contract; retain the old version for rollback."""
+        from app.services.ontology.catalog_sync import catalog_sync_plan, reconcile_catalog_draft
+        async with self._session_factory() as session, session.begin():
+            active = await session.scalar(select(OntologyVersion).where(
+                OntologyVersion.status == OntologyVersionStatus.ACTIVE).with_for_update())
+            if active is None:
+                raise RuntimeError("Seed the initial ontology before synchronizing its Java catalog")
+            plan = await catalog_sync_plan(session, active.id)
+            plan["previousVersionId"] = str(active.id)
+            if not any(plan[key] for key in ("retiredEntities", "missingEntities", "staleBindings")):
+                return {**plan, "status": "CURRENT"}
+            if not apply:
+                return {**plan, "status": "PREVIEW"}
+            target, _ = await self._clone_version(
+                session, active.id, f"java-course-owned-{uuid.uuid4().hex[:12]}", "java-catalog-sync")
+            result = await reconcile_catalog_draft(session, target)
+            active.status = OntologyVersionStatus.ARCHIVED
+            await session.flush()
+            target.status = OntologyVersionStatus.ACTIVE
+            target.activated_at = datetime.now(UTC)
+            target.description = f"Java catalog contract {plan['contractVersion']}; previous {active.id}"
+            plan.update(status="APPLIED", versionId=str(target.id), compilation=result)
+        await self._cache.refresh()
+        return plan
+
     async def active_version_id(self) -> str:
         async with self._session_factory() as session:
             version_id = await session.scalar(select(OntologyVersion.id).where(

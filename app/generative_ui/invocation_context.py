@@ -73,6 +73,7 @@ class PresentationInvocationContext:
     trusted_context: Any = field(default=None, repr=False)
     referral_journey_token: str | None = field(default=None, repr=False)
     user_messages: list[str] = field(default_factory=list, repr=False)
+    ui_validation_failed: bool = False
 
     def __post_init__(self) -> None:
         self.dataset_registry = DatasetRegistry(

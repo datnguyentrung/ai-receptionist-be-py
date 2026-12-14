@@ -52,7 +52,11 @@ def _validate_urls(value: Any, path: str = "") -> None:
             _validate_urls(nested, f"{path}/{index}")
 
 
-def validate_a2ui_messages(messages: list[dict[str, Any]]) -> None:
+def validate_a2ui_messages(
+    messages: list[dict[str, Any]], *,
+    allowed_components: tuple[str, ...] | None = None,
+    allowed_actions: tuple[str, ...] | None = None,
+) -> None:
     encoded = json.dumps(messages, ensure_ascii=False).encode()
     if len(encoded) > settings.A2UI_MAX_PAYLOAD_BYTES:
         raise A2uiValidationFailure("A2UI payload exceeds configured byte limit")
@@ -85,6 +89,82 @@ def validate_a2ui_messages(messages: list[dict[str, Any]]) -> None:
                 f"Unsupported component types: {', '.join(unknown_types)}"
             )
 
+        from app.generative_ui.action_registry import action_registry
+        def inspect(value: Any) -> None:
+            if isinstance(value, dict):
+                if "@path" in value:
+                    pointer = value["@path"]
+                    if not isinstance(pointer, str) or not pointer.startswith("/"):
+                        raise A2uiValidationFailure("Invalid data binding")
+                    current = surface.get("dataModel", {})
+                    for token in pointer.split("/")[1:]:
+                        token = token.replace("~1", "/").replace("~0", "~")
+                        if not isinstance(current, dict) or token not in current:
+                            raise A2uiValidationFailure("Unresolved data binding")
+                        current = current[token]
+                event = value.get("event")
+                if isinstance(event, dict):
+                    name = event.get("name", "")
+                    definition = action_registry.require([name])[0]
+                    if allowed_actions is not None and name not in allowed_actions:
+                        raise A2uiValidationFailure("Action outside agent/task scope")
+                    event_ctx = event.get("context") or {}
+                    if not isinstance(event_ctx, dict):
+                        raise A2uiValidationFailure("Action context must be an object")
+                    forbidden_keys = {"url", "endpoint", "handler", "apiUrl", "method"}
+                    if forbidden_keys & set(event_ctx):
+                        raise A2uiValidationFailure("Action context contains untrusted execution fields")
+                    if name == "conversation.continue" and not event_ctx.get("intent"):
+                        raise A2uiValidationFailure("Conversational action requires carried intent")
+                    if definition.kind == "UI_LOCAL":
+                        from app.generative_ui.template_registry import template_registry
+                        tpl_id = event_ctx.get("templateId") or definition.template_id
+                        tpl_ver = event_ctx.get("templateVersion") or definition.template_version
+                        if not tpl_id or template_registry.get(str(tpl_id), str(tpl_ver) if tpl_ver else None) is None:
+                            raise A2uiValidationFailure("UI_LOCAL action references unknown template")
+                        if definition.template_id and tpl_id != definition.template_id:
+                            raise A2uiValidationFailure("UI_LOCAL action templateId mismatch")
+                for nested in value.values():
+                    inspect(nested)
+            elif isinstance(value, list):
+                for nested in value:
+                    inspect(nested)
+        for component in components:
+            if allowed_components is not None and component["component"] not in allowed_components:
+                raise A2uiValidationFailure("Component outside agent/task scope")
+            schema = loaded.document["components"][component["component"]]
+            if set(component) - set(schema.get("properties", {})) - {"id"}:
+                raise A2uiValidationFailure("Unknown component properties")
+            options = component.get("options", [])
+            if options and len({option["value"] for option in options}) != len(options):
+                raise A2uiValidationFailure("Duplicate option values")
+            inspect(component)
+            if component["component"] in {"text_input", "phone_input", "email_input", "date_picker"}:
+                binding = component.get("value")
+                if binding:
+                    current = surface.get("dataModel", {})
+                    for token in binding["@path"].split("/")[1:]:
+                        current = current[token.replace("~1", "/").replace("~0", "~")]
+                    if not isinstance(current, str):
+                        raise A2uiValidationFailure("Input binding requires a string")
+            action_name = component.get("action", {}).get("event", {}).get("name")
+            if action_name == "admission.register_lead":
+                if component["component"] != "form":
+                    raise A2uiValidationFailure("Registration requires a form")
+                from app.agent.tools.lead_registration_tools import TbotLeadInput
+                required = set(TbotLeadInput.model_json_schema()["required"])
+                fields = [by_id[child] for child in _children(component) if child in by_id]
+                bound_names = [field["value"]["@path"].split("/")[-1]
+                               for field in fields if field.get("value")]
+                if len(bound_names) != len(set(bound_names)):
+                    raise A2uiValidationFailure("Registration form has duplicate field bindings")
+                if set(bound_names) - set(TbotLeadInput.model_fields):
+                    raise A2uiValidationFailure("Registration form contains fields outside its DTO")
+                keys = {field.get("value", {}).get("@path", "").split("/")[-1]
+                        for field in fields if field.get("required")}
+                if not required <= keys:
+                    raise A2uiValidationFailure("Registration form missing required DTO fields")
+
         visiting: set[str] = set()
         visited: set[str] = set()
 
@@ -107,11 +187,18 @@ def validate_a2ui_messages(messages: list[dict[str, Any]]) -> None:
                 return
             active.add(component_id)
             for child_id in _children(component):
+                child = component_map.get(child_id)
+                if child is not None:
+                    parent_schema = loaded.document["components"][component["component"]]
+                    if child["component"] not in parent_schema.get("allowedChildren", []):
+                        raise A2uiValidationFailure("Child component is not allowed by its parent")
                 visit(child_id, depth + 1)
             active.remove(component_id)
             complete.add(component_id)
 
         visit("root", 1)
+        if len(visited) != len(components):
+            raise A2uiValidationFailure("Unreachable component")
         _validate_urls(surface)
 
 

@@ -561,16 +561,8 @@ def test_single_agent_tool_turn_commits_to_session_without_looping(monkeypatch) 
 
         monkeypatch.setattr(HybridRootAgent, "_route_request", _fake_route)
 
-        async def _fake_compose(self, context, budget=None, deadline=None):
-            if budget is not None:
-                await budget.acquire_llm_call(
-                    purpose="response_composition", reservation="final_response"
-                )
-            return ComposerResult(
-                status=PresentationStatus.SUCCESS,
-                presentationMode=ComposerPresentationMode.TEXT,
-                fullTextAnswer="Lớp Cơ bản có gói 1 tháng 450.000 đồng.",
-            )
+        async def _fake_compose(*args, **kwargs):
+            raise AssertionError("Domain final answer must not invoke Composer")
 
         monkeypatch.setattr(UnifiedResponseComposer, "compose", _fake_compose)
 
@@ -612,7 +604,7 @@ def test_single_agent_tool_turn_commits_to_session_without_looping(monkeypatch) 
         assert any(
             ev.content
             and any(
-                p.text == "Lớp Cơ bản có gói 1 tháng 450.000 đồng."
+                p.text == "Đã tra cứu 2 gói học phí."
                 for p in (ev.content.parts or [])
             )
             for ev in events

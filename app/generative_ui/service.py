@@ -10,33 +10,21 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from app.agent.orchestration.response_composer import ComposerResult
 from app.core.config import settings
-from app.core.observability import observe_span, set_span_output
+from app.core.observability import observe_span, request_log_metadata, scrub_sensitive_data, set_span_output
 from app.generative_ui.catalog import catalog_manifest, load_catalog
 from app.generative_ui.compiler import compile_response
-from app.generative_ui.contracts import MarkdownDraft
 from app.generative_ui.invocation_context import (
     PresentationInvocationContext,
-    current_presentation_invocation,
 )
 from app.generative_ui.models import ClientCapabilities, RendererAction
-from app.generative_ui.orchestrator import presentation_orchestrator
-from app.generative_ui.presentation.fallback import resolve_safe_fallback_text
-from app.generative_ui.presentation.models import (
-    PresentationResult,
-    PresentationStatus,
-)
-from app.generative_ui.presentation_policy import (
-    PresentationMode,
-    decide_presentation_mode,
-)
-from app.generative_ui.response_draft import parse_response_draft
-from app.generative_ui.surface_store import SurfaceRecord, SurfaceStore
-from app.utils.ingestion_logger import write_raw_trace
+from app.generative_ui.surface_store import ActionIdempotencyStore, SurfaceRecord, SurfaceStore
 
+logger = logging.getLogger(__name__)
 
 class GenerativeUiService:
     def __init__(self) -> None:
         self.surfaces = SurfaceStore()
+        self.business_idempotency = ActionIdempotencyStore()
 
     @property
     def interactions(self):
@@ -65,23 +53,10 @@ class GenerativeUiService:
         text_requested: bool = False,
         custom_ui_requested: bool = False,
     ) -> tuple[list[dict[str, Any]], bool]:
-        with observe_span("presentation.policy", as_type="chain") as span:
-            decision = decide_presentation_mode(
-                a2ui_enabled=enabled,
-                generative_mode_enabled=settings.A2UI_GENERATIVE_MODE_ENABLED,
-                custom_ui_requested=custom_ui_requested,
-                text_requested=text_requested,
-            )
-            metadata = {
-                "presentation_mode": decision.mode.value,
-                "presentation_reason": decision.reason_code,
-                "a2ui_supported": enabled,
-                "a2ui_schema_injected": decision.mode == PresentationMode.GENERATIVE_UI,
-            }
-            set_span_output(span, metadata)
-            write_raw_trace("[PRESENTATION DECISION]", metadata)
         if not enabled or text_requested:
-            return [{"type": "markdown", "text": raw_response.strip()}], False
+            blocks, fallback = compile_response(raw_response)
+            text = "\n\n".join(b["text"] for b in blocks if b["type"] == "markdown")
+            return [{"type": "markdown", "text": text or "Vui lòng tiếp tục bằng tin nhắn."}], fallback
         with observe_span(
             "a2ui.compile_validate",
             as_type="chain",
@@ -97,7 +72,9 @@ class GenerativeUiService:
                     session_id=session_id,
                     messages=block["messages"],
                 )
-        return blocks, fallback
+        from app.generative_ui.invocation_context import current_presentation_invocation
+        invocation = current_presentation_invocation()
+        return blocks, fallback or bool(invocation and invocation.ui_validation_failed)
 
     async def assemble_composed_response(
         self,
@@ -110,7 +87,13 @@ class GenerativeUiService:
         session_id: str,
         text_requested: bool = False,
     ) -> tuple[list[dict[str, Any]], bool]:
-        """Assemble final Markdown/A2UI blocks from UnifiedResponseComposer output."""
+        """Compatibility adapter for legacy ComposerResult callers; never used by chat runtime."""
+        from app.generative_ui.orchestrator import presentation_orchestrator
+        from app.generative_ui.presentation.fallback import resolve_safe_fallback_text
+        from app.generative_ui.presentation.models import (
+            PresentationResult,
+            PresentationStatus,
+        )
         with observe_span("response.assemble", as_type="chain") as span:
             if (
                 not enabled
@@ -247,74 +230,68 @@ class GenerativeUiService:
         session_id: str,
         text_requested: bool = False,
     ) -> tuple[list[dict[str, Any]], bool]:
-        """Materialize ordered Markdown/A2UI blocks; prefers UnifiedResponseComposer state when present."""
-        invocation = current_presentation_invocation()
-        if invocation is not None and invocation.composer_state is not None:
-            from app.agent.orchestration.response_composer import ComposerResult
+        """Compile the domain agent final answer without a presentation inference."""
+        return self.compile_and_remember(
+            raw_response, enabled=enabled, tenant_id=tenant_id,
+            user_id=user_id, session_id=session_id, text_requested=text_requested,
+        )
 
-            if isinstance(invocation.composer_state, ComposerResult):
-                return await self.assemble_composed_response(
-                    invocation.composer_state,
-                    invocation=invocation,
-                    enabled=enabled,
-                    tenant_id=tenant_id,
-                    user_id=user_id,
-                    session_id=session_id,
-                    text_requested=text_requested,
-                )
-
+    def compile_govern_and_remember(
+        self,
+        raw_response: str,
+        *,
+        enabled: bool,
+        tenant_id: str,
+        user_id: str,
+        session_id: str,
+        user_message: str = "",
+        routing_targets: list[str] | tuple[str, ...] = (),
+        task_scores: dict[str, float] | None = None,
+        capabilities: ClientCapabilities | None = None,
+        text_requested: bool = False,
+        already_registered: bool = False,
+        had_tool_error: bool = False,
+    ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], bool]:
+        """Compile, apply deterministic CTA Governance, attach templates, and remember surfaces."""
         if not enabled or text_requested:
-            visible = raw_response.split("<render-request>", 1)[0].strip()
-            return [
-                {"type": "markdown", "text": visible or raw_response.strip()}
-            ], False
+            blocks, fallback = compile_response(raw_response)
+            text = "\n\n".join(b["text"] for b in blocks if b["type"] == "markdown")
+            return [{"type": "markdown", "text": text or "Vui lòng tiếp tục bằng tin nhắn."}], {}, fallback
 
-        if invocation is None:
-            return self.compile_and_remember(
-                raw_response,
-                enabled=enabled,
-                tenant_id=tenant_id,
-                user_id=user_id,
-                session_id=session_id,
-            )
+        with observe_span(
+            "a2ui.compile_validate",
+            as_type="chain",
+            attributes={"a2ui.enabled": True, "catalog.id": load_catalog().catalog_id},
+            input_data={"responseLength": len(raw_response)},
+        ):
+            blocks, fallback = compile_response(raw_response)
 
-        draft, fallback = parse_response_draft(raw_response)
-        blocks: list[dict[str, Any]] = []
-        with observe_span("response.assembly", as_type="chain") as span:
-            for draft_block in draft.blocks:
-                if isinstance(draft_block, MarkdownDraft):
-                    blocks.append({"type": "markdown", "text": draft_block.text})
-                    continue
-                result = await presentation_orchestrator.render(
-                    draft_block.request, invocation
-                )
-                if result.status != "RENDERED":
-                    fallback = True
-                    continue
-                blocks.append({"type": "a2ui", "messages": result.messages})
+        from app.generative_ui.cta_governance import govern_response_blocks
+        governed = govern_response_blocks(
+            blocks=blocks,
+            user_message=user_message,
+            routing_targets=routing_targets,
+            task_scores=task_scores,
+            capabilities=capabilities,
+            a2ui_enabled=enabled,
+            already_registered=already_registered,
+            had_tool_error=had_tool_error,
+        )
+        for block in governed.blocks:
+            if block["type"] == "a2ui":
                 self.surfaces.remember(
                     tenant_id=tenant_id,
                     user_id=user_id,
                     session_id=session_id,
-                    messages=result.messages,
+                    messages=block["messages"],
                 )
-            if not any(block["type"] == "markdown" for block in blocks):
-                blocks.insert(
-                    0,
-                    {
-                        "type": "markdown",
-                        "text": "Dữ liệu đã được chuẩn bị trong giao diện bên dưới.",
-                    },
-                )
-            set_span_output(
-                span,
-                {
-                    "block_count": len(blocks),
-                    "artifact_count": sum(b["type"] == "a2ui" for b in blocks),
-                    "fallback_used": fallback,
-                },
-            )
-        return blocks, fallback
+        from app.generative_ui.invocation_context import current_presentation_invocation
+        invocation = current_presentation_invocation()
+        return (
+            governed.blocks,
+            governed.templates,
+            fallback or bool(invocation and invocation.ui_validation_failed),
+        )
 
     def authorize_action(
         self,
@@ -337,19 +314,114 @@ class GenerativeUiService:
             action_name=action.name,
             event_id=event_id,
         )
-        structured = {
-            "type": "a2ui_action",
-            "name": action.name,
-            "surfaceId": action.surface_id,
-            "sourceComponentId": action.source_component_id,
-            "context": action.context,
-            "userMessage": action.user_message,
-        }
-        return (
-            record,
-            cached,
-            "[A2UI_ACTION]\n" + json.dumps(structured, ensure_ascii=False),
-        )
+        from app.generative_ui.action_registry import action_registry
+        definition = action_registry.require([action.name])[0]
+        if definition.auth_policy == "authenticated":
+            from fastapi import HTTPException
+            from app.core.tenant_context import get_current_tenant_context
+            tenant = get_current_tenant_context()
+            if tenant is None or not tenant.user_access_token.strip():
+                raise HTTPException(status_code=401, detail="Cần đăng nhập để thực hiện thao tác này.")
+        if definition.payload_schema is None:
+            raise ValueError("Action payload schema is required")
+        component = next(c for c in record.components if c["id"] == action.source_component_id)
+        declared = component.get("action", {}).get("event", {})
+        # Trust the stored intent, never a replacement intent supplied by the client.
+        context = dict(declared.get("context", {}))
+        if definition.kind == "AGENT_EVENT":
+            if component["component"] == "quick_replies":
+                selected = action.context.get("value")
+                values = {option["value"] for option in component.get("options", [])}
+                if selected not in values:
+                    raise ValueError("Selection was not declared by this component")
+                context["intent"] = selected
+            payload = definition.payload_schema.model_validate(context)
+            data = payload.model_dump()
+            intent = data["intent"].strip()
+            if not intent:
+                raise ValueError("Carried intent must not be empty")
+            if data.get("entityId"):
+                intent += "\nĐối tượng: " + data["entityId"]
+            return record, cached, intent
+        return record, cached, ""
+
+    async def execute_business_action(
+        self,
+        action: RendererAction,
+        *,
+        event_id: str | None = None,
+    ) -> dict:
+        """Validate a registered DTO, enforce auth/idempotency, and forward caller JWT/tenant."""
+        from fastapi import HTTPException
+        from pydantic import ValidationError
+        from app.core.tenant_context import get_current_tenant_context
+        from app.generative_ui.action_registry import action_registry
+        definition = action_registry.require([action.name])[0]
+        if definition.kind != "BUSINESS_ACTION" or definition.handler is None or definition.payload_schema is None:
+            raise ValueError("Business handler is not registered")
+        tenant = get_current_tenant_context()
+        if tenant is None or not tenant.tenant_id.strip():
+            raise HTTPException(status_code=403, detail="Thiếu tenant để ghi danh.")
+        if definition.auth_policy == "authenticated" and not tenant.user_access_token.strip():
+            raise HTTPException(status_code=401, detail="Cần đăng nhập để ghi danh.")
+        if len(json.dumps(action.context, ensure_ascii=False).encode()) > settings.A2UI_MAX_ACTION_CONTEXT_BYTES:
+            raise HTTPException(status_code=422, detail="Action context exceeds configured byte limit")
+        # Browser role/permission headers are not authorization evidence. Java verifies
+        # the caller JWT and tenant before the write occurs (no CRM create permission).
+        if definition.confirmation_required and action.context.get("eventType") != "submit":
+            raise HTTPException(status_code=422, detail="Ghi danh cần xác nhận bằng form submit.")
+        try:
+            value = action.context.get("value")
+            if not isinstance(value, dict):
+                raise ValueError("Form value must be an object")
+            if set(value) - set(definition.payload_schema.model_fields):
+                raise ValueError("Unknown form fields")
+            payload = definition.payload_schema.model_validate(value)
+        except ValidationError as exc:
+            logger.warning("A2UI_ACTION_PAYLOAD_INVALID | errors=%s | context=%s",
+                           scrub_sensitive_data(exc.errors(include_input=False, include_context=False, include_url=False)),
+                           request_log_metadata())
+            raise HTTPException(status_code=422, detail={
+                "message": "Kiểm tra lại thông tin ghi danh.",
+                "fieldErrors": {str(error["loc"][0]): "Giá trị không hợp lệ." for error in exc.errors()},
+            }) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        if definition.idempotency_required and event_id:
+            lock = self.business_idempotency.get_lock(tenant.tenant_id, tenant.user_id, event_id)
+            async with lock:
+                cached = self.business_idempotency.get(tenant.tenant_id, tenant.user_id, event_id)
+                if cached is not None:
+                    return cached
+                result = await definition.handler(payload)
+                if result.get("status") != "REGISTERED":
+                    code = result.get("statusCode")
+                    logger.warning("A2UI_ACTION_BUSINESS_FAILED | businessStatus=%s | javaStatus=%s | reason=%s | context=%s",
+                                   result.get("status"), code, scrub_sensitive_data(result.get("message")),
+                                   request_log_metadata())
+                    raise HTTPException(status_code=code if isinstance(code, int) and 400 <= code <= 599 else 422,
+                                        detail={"message": result.get("message", "Không ghi danh được. Vui lòng thử lại."), "code": result.get("code"), "fieldErrors": {}})
+                response_dict = {
+                    "kind": "BUSINESS_ACTION",
+                    "status": result["status"],
+                    "message": result["message"],
+                    "code": result.get("code") or "",
+                    "completed": True,
+                }
+                self.business_idempotency.put(tenant.tenant_id, tenant.user_id, event_id, response_dict)
+                return response_dict
+
+        result = await definition.handler(payload)
+        if result.get("status") != "REGISTERED":
+            code = result.get("statusCode")
+            logger.warning("A2UI_ACTION_BUSINESS_FAILED | businessStatus=%s | javaStatus=%s | reason=%s | context=%s",
+                           result.get("status"), code, scrub_sensitive_data(result.get("message")),
+                           request_log_metadata())
+            raise HTTPException(status_code=code if isinstance(code, int) and 400 <= code <= 599 else 422,
+                                detail={"message": result.get("message", "Không ghi danh được. Vui lòng thử lại."), "code": result.get("code"), "fieldErrors": {}})
+        return {"kind": "BUSINESS_ACTION", "status": result["status"], "message": result["message"],
+                "code": result.get("code") or "", "completed": True}
 
     @property
     def manifest(self):

@@ -7,7 +7,6 @@ lifecycle and can later be replaced by Redis without changing API handlers.
 from __future__ import annotations
 
 import asyncio
-
 from dataclasses import dataclass, field
 from threading import RLock
 from time import monotonic
@@ -162,3 +161,54 @@ class SurfaceStore:
             record.touched_at = monotonic()
             while len(record.processed_events) > 100:
                 record.processed_events.pop(next(iter(record.processed_events)))
+
+
+class ActionIdempotencyStore:
+    """Stateless-surface idempotency and concurrency guard for BUSINESS_ACTION."""
+
+    def __init__(self, *, ttl_seconds: float = 3600, max_records: int = 2000) -> None:
+        self._entries: dict[tuple[str, str, str], tuple[float, dict[str, Any]]] = {}
+        self._locks: dict[tuple[str, str, str], asyncio.Lock] = {}
+        self._ttl_seconds = ttl_seconds
+        self._max_records = max_records
+        self._lock = RLock()
+
+    def _prune(self) -> None:
+        cutoff = monotonic() - self._ttl_seconds
+        expired = [k for k, (ts, _) in self._entries.items() if ts < cutoff]
+        for k in expired:
+            self._entries.pop(k, None)
+            self._locks.pop(k, None)
+        overflow = len(self._entries) - self._max_records
+        if overflow > 0:
+            oldest = sorted(self._entries, key=lambda k: self._entries[k][0])
+            for k in oldest[:overflow]:
+                self._entries.pop(k, None)
+                self._locks.pop(k, None)
+
+    def get_lock(self, tenant_id: str, user_id: str, event_id: str) -> asyncio.Lock:
+        key = (tenant_id, user_id, event_id)
+        with self._lock:
+            lock = self._locks.get(key)
+            if lock is None:
+                lock = asyncio.Lock()
+                self._locks[key] = lock
+            return lock
+
+    def get(self, tenant_id: str, user_id: str, event_id: str) -> dict[str, Any] | None:
+        key = (tenant_id, user_id, event_id)
+        with self._lock:
+            self._prune()
+            entry = self._entries.get(key)
+            if entry is None:
+                return None
+            _, result = entry
+            self._entries[key] = (monotonic(), result)
+            return dict(result)
+
+    def put(self, tenant_id: str, user_id: str, event_id: str, result: dict[str, Any]) -> None:
+        key = (tenant_id, user_id, event_id)
+        with self._lock:
+            self._prune()
+            self._entries[key] = (monotonic(), dict(result))
+            self._prune()

@@ -30,7 +30,8 @@ Nguyên tắc thực thi & trình bày:
 - Dừng gọi tool ngay khi đã đủ dữ liệu trả lời câu hỏi chính.
 - Khi cần tra cứu nhiều thông tin độc lập (ví dụ địa chỉ, giờ mở cửa, liên hệ), hãy gọi đồng thời các tool tương ứng trong cùng một lượt.
 - Chỉ cung cấp địa chỉ, giờ mở cửa, thông tin huấn luyện viên và kênh liên hệ từ kết quả tra cứu.
-- Trả lời bằng tiếng Việt rõ ràng, giữ nguyên định dạng Markdown (`\n\n`, `**in đậm**`, danh sách `- `).
+- HLV từ knowledge hoặc phân công ACTIVE trong phạm vi caller Java; không coi danh bạ Person là toàn bộ HLV, không đưa ngày sinh/ảnh khuôn mặt học viên vào câu trả lời. staffSourceStatus thiếu quyền không được diễn giải thành trung tâm không có HLV.
+- Trả lời bằng tiếng Việt rõ ràng, chọn định dạng Markdown phù hợp (bảng, danh sách hoặc đoạn ngắn) khi trình bày bằng văn bản.
 """.strip()
 
 

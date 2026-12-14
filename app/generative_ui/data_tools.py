@@ -88,6 +88,24 @@ class CapturedDataTool(FunctionTool):
     ) -> Any:
         with measure_step("tool.execute", tool=self.name, agent=getattr(tool_context, "agent_name", None)):
             result = await super().run_async(args=args, tool_context=tool_context)
+        # GraphRAG evidence is not tabular data: keep passages/facts intact.
+        if isinstance(result, dict) and (
+            "passages" in result
+            or "facts" in result
+            or (
+                isinstance(result.get("resources"), dict)
+                and "graphKnowledge" in result["resources"]
+            )
+        ):
+            return result
+        # Commands and source limitations must remain visible to the agent even in A2UI mode.
+        resources = result.get("resources", {}) if isinstance(result, dict) else {}
+        status_keys = ("status", "sourceStatus", "staffSourceStatus")
+        statuses = [source.get(key) for source in (result, resources) if isinstance(source, dict) for key in status_keys]
+        if any(value and value != "AVAILABLE" for value in statuses):
+            return result
+        if getattr(self.func, "__java_api_contract__", {}).get("mode") == "confirmed_java_caller_command":
+            return result
         invocation = current_presentation_invocation()
         if (
             invocation is None

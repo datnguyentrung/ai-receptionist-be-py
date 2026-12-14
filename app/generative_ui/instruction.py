@@ -1,58 +1,178 @@
-"""Inject the small deferred-render interface only after business data exists."""
+"""Agent-scoped prompt assembly; no presentation model or mode registry."""
 
 from __future__ import annotations
 
+import json
+import re
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
-DEFERRED_RENDER_INSTRUCTION = """
+from app.generative_ui.catalog import load_catalog
 
-## Optional deferred rendering
-Answer the user's question first. Use rendering only when it materially improves
-comparison, selection, visualization, data exploration, input, or task completion.
-Prefer concise Markdown for facts, explanations, and single-value answers. Never
-render merely because structured data or multiple rows exist. Never invent data,
-identifiers, fields, or actions.
+PROMPT_ROOT = Path(__file__).resolve().parents[1] / "agent" / "domains"
+COMMON_PATH = Path(__file__).resolve().parents[1] / "agent" / "a2ui" / "common_rules.md"
+# Component exposure only; response modes remain exclusively in Markdown prompts.
+DOMAIN_COMPONENTS = {
+    "ADMISSION_AGENT": (
+        "stack",
+        "markdown",
+        "data_table",
+        "card_list",
+        "key_value_list",
+        "quick_replies",
+        "action_button",
+    ),
+    "TUITION_AGENT": (
+        "stack",
+        "markdown",
+        "data_table",
+        "key_value_list",
+        "quick_replies",
+        "action_button",
+    ),
+    "TRAINING_AGENT": (
+        "stack",
+        "markdown",
+        "data_table",
+        "card_list",
+        "schedule_list",
+        "key_value_list",
+        "quick_replies",
+        "action_button",
+    ),
+    "CENTER_INFO_AGENT": (
+        "stack",
+        "markdown",
+        "data_table",
+        "card_list",
+        "key_value_list",
+        "quick_replies",
+        "link_button",
+        "action_button",
+    ),
+    "CHATCHIT_AGENT": ("quick_replies", "action_button"),
+    "INGESTION_AGENT": (),
+}
 
-When rendering adds real value, place this block exactly where the interface should
-appear. Use only dataRef values returned by business tools:
-<render-request>{"capability":"COMPARISON","dataRefs":["dref_..."]}</render-request>
 
-Do NOT duplicate the same table or record list in Markdown when you emit a
-<render-request> block — write only a brief intro and any helpful notes/follow-up.
+def scoped_components(
+    agent_name: str,
+    tool_names: tuple[str, ...] = (),
+    supported_components: tuple[str, ...] | None = None,
+) -> tuple[str, ...]:
+    del tool_names  # Form rendering is decoupled from register_lead tool scope.
+    names = DOMAIN_COMPONENTS.get(agent_name, ())
+    if supported_components:
+        supported_set = set(supported_components)
+        names = tuple(n for n in names if n in supported_set)
+    return names
 
-Allowed capabilities: COLLECTION, COMPARISON, DETAIL, SELECTION, FORM,
-VISUALIZATION, TIMELINE, CUSTOM. The backend selects and validates components.
-Do not output A2UI JSON, HTML, JavaScript, CSS, or component schemas.
-""".rstrip()
 
-
-def compact_a2ui_instruction(
-    capabilities: tuple[str, ...] | None = None,
+@lru_cache(maxsize=64)
+def _build_agent_a2ui_instruction(
+    agent_name: str,
+    tool_names: tuple[str, ...],
+    common_mtime_ns: int,
+    domain_mtime_ns: int,
+    catalog_sha256: str,
 ) -> str:
-    """Compatibility name for callers; component schemas are intentionally ignored."""
-    del capabilities
-    return DEFERRED_RENDER_INSTRUCTION
+    del common_mtime_ns, domain_mtime_ns, catalog_sha256
+    domain = agent_name.removesuffix("_AGENT").lower()
+    domain_path = PROMPT_ROOT / domain / "a2ui_agent.xml"
+    body = domain_path.read_text(encoding="utf-8") if domain_path.exists() else ""
+    common = COMMON_PATH.read_text(encoding="utf-8")
+    catalog = load_catalog().document
+    names = scoped_components(agent_name, tool_names)
+    # Include only transitively referenced local definitions, never the full catalog.
+    schemas = {
+        name: {
+            key: value
+            for key, value in catalog["components"][name].items()
+            if key not in {"allowedParents", "allowedChildren"}
+        }
+        for name in names
+    }
+    defs = {}
+    pending = json.dumps(schemas)
+    while True:
+        refs = (
+            set(re.findall(r'"\$ref":\s*"#/\$defs/([A-Za-z0-9_]+)', pending))
+            - defs.keys()
+        )
+        if not refs:
+            break
+        for ref in sorted(refs):
+            defs[ref] = catalog["$defs"][ref]
+        pending = json.dumps(defs)
+    schema = {"components": schemas, "$defs": defs}
+    from app.generative_ui.action_registry import action_registry
+
+    permitted_actions = action_registry.actions_for_agent(
+        agent_name, tool_names, include_business=False
+    )
+    actions = [a.action_id for a in permitted_actions]
+    action_hints = [
+        f"{a.action_id} ({a.kind})"
+        + (f" -> template {a.template_id}" if a.template_id else "")
+        for a in permitted_actions
+    ]
+    parts = [common]
+    if body:
+        parts.append(body)
+    parts.append(
+        "## Runtime scope (authoritative)\n"
+        + f"Agent: {agent_name}; tools: {', '.join(tool_names)}; actions: {', '.join(actions)}.\n"
+        + f"Action contracts: {'; '.join(action_hints)}.\n"
+        + "Only the following component schemas are permitted; examples outside this runtime scope are inactive.\n"
+        + json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
+    )
+    return "\n\n".join(parts)
 
 
-def compose_instruction(base_instruction: str):
-    """Return a provider that keeps domain agents focused on grounded data & narrative.
+def agent_a2ui_instruction(agent_name: str, tool_names: tuple[str, ...] = ()) -> str:
+    domain = agent_name.removesuffix("_AGENT").lower()
+    domain_path = PROMPT_ROOT / domain / "a2ui_agent.xml"
+    common_mtime_ns = COMMON_PATH.stat().st_mtime_ns if COMMON_PATH.exists() else 0
+    domain_mtime_ns = domain_path.stat().st_mtime_ns if domain_path.exists() else 0
+    catalog_sha256 = load_catalog().sha256
+    return _build_agent_a2ui_instruction(
+        agent_name,
+        tuple(tool_names),
+        common_mtime_ns,
+        domain_mtime_ns,
+        catalog_sha256,
+    )
 
-    Presentation planning is owned by UnifiedResponseComposer at the end of the turn.
-    """
 
+def clear_instruction_cache() -> None:
+    _build_agent_a2ui_instruction.cache_clear()
+
+
+def compact_a2ui_instruction(capabilities: tuple[str, ...] | None = None) -> str:
+    return COMMON_PATH.read_text(encoding="utf-8")
+
+
+# Kept for compatibility imports only, never injected as a render-request instruction.
+DEFERRED_RENDER_INSTRUCTION = ""
+
+
+def compose_instruction(
+    base_instruction: str,
+    *,
+    agent_name: str | None = None,
+    tool_names: tuple[str, ...] = (),
+):
     async def provider(context: Any) -> str:
-        if context.state.get("adaptive:branch_scope"):
-            return base_instruction + (
-                "\nThis is a parallel domain branch. Return only your grounded narrative; "
-                "do not emit render-request or A2UI JSON blocks."
+        enabled = context.state.get("a2ui:enabled", False)
+        preference = context.state.get("presentation:preference", "AUTO")
+        if not enabled or preference == "TEXT_ONLY" or agent_name is None:
+            return (
+                base_instruction
+                + "\nAnswer in Text/Markdown only. Do not emit UI protocol blocks."
             )
-        return base_instruction
+        return (
+            base_instruction + "\n\n" + agent_a2ui_instruction(agent_name, tool_names)
+        )
 
     return provider
-
-
-__all__ = [
-    "DEFERRED_RENDER_INSTRUCTION",
-    "compact_a2ui_instruction",
-    "compose_instruction",
-]

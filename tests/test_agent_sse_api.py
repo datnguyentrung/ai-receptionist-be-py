@@ -8,8 +8,13 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from starlette.requests import Request
+
+from app.core.tenant_context import TrustedTenantContext
+from app.services.chat.auth import ChatIdentity
 
 _SPEC = importlib.util.spec_from_file_location(
     "app_api_agent_api",
@@ -19,6 +24,54 @@ assert _SPEC is not None and _SPEC.loader is not None
 agent_api = importlib.util.module_from_spec(_SPEC)
 sys.modules["app_api_agent_api"] = agent_api
 _SPEC.loader.exec_module(agent_api)
+
+
+@pytest.mark.parametrize("is_guest", [False, True])
+@pytest.mark.parametrize("access_token", [None, "", "java-access-token"])
+@pytest.mark.anyio
+async def test_chat_identity_context_normalizes_absent_access_token(monkeypatch, is_guest, access_token):
+    identity = ChatIdentity(
+        tenant_id="tenant-a", user_id=None if is_guest else "user-a",
+        guest_id="guest-a" if is_guest else None, is_guest=is_guest,
+        user_access_token=access_token,
+    )
+    monkeypatch.setattr(agent_api, "try_resolve_chat_identity", lambda request: identity)
+    request = Request({"type": "http", "headers": []})
+    fallback = TrustedTenantContext(tenant_id="tenant-a", user_id="fallback-user", user_access_token="fallback-token")
+    ctx, resolved = await agent_api._resolve_effective_context(request, fallback)
+    assert resolved is identity
+    assert ctx.user_access_token == (access_token or "")
+    assert ctx.user_id == identity.actor_id
+    assert ctx.tenant_id == identity.tenant_id
+
+
+@pytest.mark.parametrize("is_guest", [False, True])
+@pytest.mark.parametrize("upload", [False, True])
+def test_chat_stream_accepts_chat_token_without_java_access_token(monkeypatch, is_guest, upload):
+    identity = ChatIdentity(
+        tenant_id="tenant-a", user_id=None if is_guest else "user-a",
+        guest_id="guest-a" if is_guest else None, is_guest=is_guest,
+    )
+    monkeypatch.setattr(agent_api, "try_resolve_chat_identity", lambda request: identity)
+    monkeypatch.setattr(agent_api, "get_agent_runner", lambda: object())
+    async def fake_events(**kwargs):
+        ctx = kwargs["tenant_context"]
+        assert ctx.user_access_token == ""
+        assert ctx.user_id == identity.actor_id
+        assert kwargs["chat_identity"] is identity
+        yield 'event: done\ndata: {"status":"COMPLETED"}\n\n'
+    monkeypatch.setattr(agent_api, "_stream_agent_events", fake_events)
+    app = FastAPI()
+    app.include_router(agent_api.router)
+    with TestClient(app) as client:
+        headers = {"X-Tenant-Id": "tenant-a"}
+        if upload:
+            response = client.post("/api/v1/agent/chat/upload/stream", headers=headers, data={"message": "Xin chào"}, files={"files": ("test.md", b"# Taekwondo", "text/markdown")})
+        else:
+            response = client.post("/api/v1/agent/chat/stream", headers=headers, json={"message": "Xin chào"})
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert "event: done" in response.text
 
 
 def _parse_sse_stream(raw_text: str) -> list[tuple[str, dict]]:
@@ -204,3 +257,28 @@ def test_get_agent_session_endpoint(monkeypatch) -> None:
 
     missing_res = client.get("/api/v1/agent/sessions/missing")
     assert missing_res.status_code == 404
+
+
+@pytest.mark.parametrize("upload", [False, True])
+def test_google_stream_uses_verified_user_instead_of_fallback(monkeypatch, upload):
+    from unittest.mock import AsyncMock
+    identity = ChatIdentity(tenant_id="tenant-a", user_id="google-verified", guest_id=None, is_guest=False)
+    verifier = AsyncMock(return_value=identity)
+    monkeypatch.setattr(agent_api, "resolve_chat_identity", verifier)
+    monkeypatch.setattr(agent_api, "get_agent_runner", lambda: object())
+    async def events(**kwargs):
+        assert kwargs["tenant_context"].user_id == "google-verified"
+        assert kwargs["tenant_context"].roles == ()
+        assert kwargs["chat_identity"] is identity
+        yield 'event: done\ndata: {}\n\n'
+    monkeypatch.setattr(agent_api, "_stream_agent_events", events)
+    app = FastAPI()
+    app.include_router(agent_api.router)
+    headers = {"X-Tenant-Id": "tenant-a", "X-User-Id": "spoofed", "X-Auth-Provider": "supabase", "Authorization": "Bearer token"}
+    with TestClient(app) as client:
+        if upload:
+            response = client.post("/api/v1/agent/chat/upload/stream", headers=headers, data={"message": "Hello"}, files={"files": ("a.md", b"hello", "text/markdown")})
+        else:
+            response = client.post("/api/v1/agent/chat/stream", headers=headers, json={"message": "Hello"})
+    assert response.status_code == 200
+    verifier.assert_awaited_once()

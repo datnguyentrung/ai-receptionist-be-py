@@ -56,20 +56,7 @@ class JavaCatalogClient:
                 with measure_step("java.http", path=path) as timing:
                     response = await self._client.get(path, params=params)
                     timing["statusCode"] = response.status_code
-                if (
-                    response.status_code == 401
-                    and "Authorization" in self._client.headers
-                    and "X-Internal-Service-Token" in self._client.headers
-                ):
-                    fallback_headers = {
-                        k: v
-                        for k, v in self._client.headers.items()
-                        if k.lower() != "authorization"
-                    }
-                    with measure_step("java.http", path=path, authFallback=True) as timing:
-                        response = await self._client.get(path, params=params, headers=fallback_headers)
-                        timing["statusCode"] = response.status_code
-                response.raise_for_status()
+                    response.raise_for_status()
                 payload = response.json()
                 set_span_output(span, {"status_code": response.status_code, "body": payload})
                 return payload
@@ -82,23 +69,31 @@ class JavaCatalogClient:
 
     async def get_page(self, path: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         payload = await self.get(path, {"page": 0, "size": 100, **(params or {})})
-        if isinstance(payload, dict) and isinstance(payload.get("content"), list):
-            items = [item for item in payload["content"] if isinstance(item, dict)]
+        if isinstance(payload, list):
+            if not all(isinstance(item, dict) for item in payload):
+                raise JavaCatalogError(path, 502)
+            return payload
+        if not isinstance(payload, dict) or not isinstance(payload.get("content"), list):
+            raise JavaCatalogError(path, 502)
+        items = payload["content"]
+        if not all(isinstance(item, dict) for item in items):
+            raise JavaCatalogError(path, 502)
+        try:
             page = int((params or {}).get("page", 0))
             total_pages = int(payload.get("totalPages", page + 1))
-            if page + 1 < total_pages:
-                remaining_pages = await asyncio.gather(
-                    *(
-                        self.get(path, {"size": 100, **(params or {}), "page": next_page_idx})
-                        for next_page_idx in range(page + 1, total_pages)
-                    )
-                )
-                for next_page in remaining_pages:
-                    if not isinstance(next_page, dict) or not isinstance(next_page.get("content"), list):
-                        raise JavaCatalogError(path, 502)
-                    items.extend(item for item in next_page["content"] if isinstance(item, dict))
-            return items
-        return payload if isinstance(payload, list) else []
+        except (ValueError, TypeError) as exc:
+            raise JavaCatalogError(path, 502) from exc
+        if page < 0 or total_pages < 0 or total_pages > 1000:
+            raise JavaCatalogError(path, 502)
+        semaphore = asyncio.Semaphore(8)
+        async def fetch_page(index: int) -> list[dict[str, Any]]:
+            async with semaphore:
+                result = await self.get(path, {"size": 100, **(params or {}), "page": index})
+            if not isinstance(result, dict) or not isinstance(result.get("content"), list) or not all(isinstance(item, dict) for item in result["content"]):
+                raise JavaCatalogError(path, 502)
+            return result["content"]
+        remaining = await asyncio.gather(*(fetch_page(index) for index in range(page + 1, total_pages)))
+        return [*items, *(item for chunk in remaining for item in chunk)]
 
     async def get_many(self, paths: Iterable[str]) -> dict[str, Any]:
         path_list = list(paths)

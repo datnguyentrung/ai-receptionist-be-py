@@ -32,3 +32,8 @@ Mục tiêu của skill này là giải đáp chuyên môn Taekwondo, lộ trìn
 
 4. **Gợi ý mở rộng**
    - Nếu người dùng quan tâm đến lộ trình lên đai hoặc kỳ thi thăng cấp, gợi ý chuyển sang skill `belt-progression`.
+
+
+## Hợp đồng Java hiện tại
+
+Cấu trúc gói lấy từ TrainingPlan thuộc Course với quota REQUIRED/STANDARD; giáo trình chi tiết lấy GraphRAG. Không đồng nhất quota gói với điều kiện độ tuổi.

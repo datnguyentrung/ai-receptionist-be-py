@@ -21,11 +21,6 @@ from app.agent.orchestration.execution_budget import (
     ExecutionBudget,
     current_execution_budget,
 )
-from app.agent.orchestration.response_composer import (
-    ComposerInput,
-    DomainBranchResult,
-    UnifiedResponseComposer,
-)
 from app.agent.routing.criteria_registry import AGENTS
 from app.agent.routing.execution_plan import AgentOutcome, ExecutionPlan, execute_plan
 from app.agent.routing.multi_label_clef import infer_scores
@@ -33,11 +28,11 @@ from app.agent.routing.multi_label_fallback import route_with_llm_fallback
 from app.agent.routing.multi_label_policy import Thresholds, select_routes
 from app.agent.routing.multi_label_schema import MultiRoutingResult
 from app.agent.routing.response_aggregator import aggregate_outcomes
-from app.agent.routing.response_synthesizer import synthesize_parallel_response
 from app.core.config import settings
 from app.core.latency import measure_step
 from app.core.observability import observe_span, set_span_output
 from app.core.tenant_context import get_current_tenant_context
+from app.generative_ui.compiler import constrain_agent_response
 from app.generative_ui.invocation_context import current_presentation_invocation
 from app.generative_ui.interactions.runtime import consume_domain_output
 from app.generative_ui.presentation_policy import evaluate_presentation_eligibility, filter_relevant_datasets
@@ -249,7 +244,7 @@ class HybridRootAgent(BaseAgent):
                     # session, otherwise the next model call sees no progress.
                     await branch_sessions.append_event(isolated_session, event)
                     text = _extract_event_text(event)
-                    if text and event.author != "user":
+                    if text and event.author != "user" and event.is_final_response():
                         chunks.append(text)
         except Exception as exc:
             logger.exception("Isolated agent %s failed", target_name)
@@ -260,7 +255,7 @@ class HybridRootAgent(BaseAgent):
             raise
         invocation = current_presentation_invocation()
         raw = chunks[-1] if chunks and invocation and target_name in invocation.interaction_scopes else "\n".join(chunks).strip()
-        return consume_domain_output(raw, target_name, invocation)
+        return constrain_agent_response(consume_domain_output(raw, target_name, invocation), target_agent)
 
     async def _route_request(
         self,
@@ -342,7 +337,6 @@ class HybridRootAgent(BaseAgent):
         )
         token = current_execution_budget.set(budget)
         budget.invocation_id = ctx.invocation_id
-        await budget.reserve("final_response", calls=1)
         try:
             def _pkg_version(pkg_name: str) -> str:
                 try:
@@ -460,6 +454,7 @@ class HybridRootAgent(BaseAgent):
                     "routing:last_primary_target": routing_result.primary_target,
                     "routing:last_mode": routing_result.routing_mode,
                     "routing:last_execution_mode": execution_mode,
+                    "routing:last_task_scores": routing_result.task_scores,
                     "routing:last_reason": routing_result.fallback_reason or "accepted",
                 },
             ),
@@ -483,9 +478,6 @@ class HybridRootAgent(BaseAgent):
             )
             if target_agent is None:
                 raise RuntimeError(f"Routing target not found: {target_name}")
-            invocation = current_presentation_invocation()
-            collected_text: list[str] = []
-            buffered_text_events: list[Event] = []
             async with aclosing(target_agent.run_async(ctx)) as events:
                 async for event in events:
                     text = _extract_event_text(event)
@@ -509,11 +501,15 @@ class HybridRootAgent(BaseAgent):
                     ):
                         buffered_text_events.append(event)
                     else:
+                        if event.is_final_response() and event.content:
+                            for part in event.content.parts or []:
+                                if part.text:
+                                    part.text = constrain_agent_response(part.text, target_agent)
                         yield event
 
             if invocation is not None and invocation.a2ui_enabled and invocation.preference != "TEXT_ONLY":
                 raw = collected_text[-1] if collected_text and target_name in invocation.interaction_scopes else "\n".join(collected_text).strip()
-                answer = consume_domain_output(raw, target_name, invocation)
+                answer = constrain_agent_response(consume_domain_output(raw, target_name, invocation), target_agent)
                 collected_text = [answer]
                 if target_name in invocation.interaction_outputs:
                     buffered_text_events = [Event(
@@ -628,12 +624,6 @@ class HybridRootAgent(BaseAgent):
             )
 
         aggregated = aggregate_outcomes(outcomes, wall_clock_ms=wall_ms)
-        synthesized_content = await synthesize_parallel_response(
-            user_message=message,
-            outcomes=outcomes,
-            fallback=aggregated.content,
-            conversation_context=history,
-        )
         write_raw_trace(
             "📦 [PARALLEL AGGREGATION]",
             {
@@ -648,6 +638,6 @@ class HybridRootAgent(BaseAgent):
             invocation_id=ctx.invocation_id,
             content=types.Content(
                 role="model",
-                parts=[types.Part(text=synthesized_content)],
+                parts=[types.Part(text=aggregated.content)],
             ),
         )

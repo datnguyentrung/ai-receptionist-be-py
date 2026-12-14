@@ -16,6 +16,7 @@ Mục tiêu của skill này là giúp phụ huynh/học viên mới nắm rõ c
 ## Lộ trình thực hiện
 
 1. **Xác định nhu cầu học thử hay đăng ký chính thức**
+   - Nếu người dùng yêu cầu điền form đăng ký, hướng dẫn họ nhấn nút Đăng ký tập thử (`admission.open_trial_form`); không gọi tool tra cứu chỉ để biết các field đã có trong DTO và không tự dựng Form JSON. Chỉ gọi register_lead khi thông tin đã được người dùng xác nhận; Guest phải đăng nhập khi gửi, người đã đăng nhập không cần LEAD_CREATE.
    - Phân biệt người dùng đang hỏi về buổi học thử, thủ tục đăng ký nhập học, hoặc cả hai.
 
 2. **Tra cứu chính sách và quy trình**
@@ -35,3 +36,7 @@ Mục tiêu của skill này là giúp phụ huynh/học viên mới nắm rõ c
 - Nếu instruction hiện tại liệt kê `admission.trial_registration_form` và người dùng chủ động muốn đăng ký, đề xuất ID này ngay trong `interactionProposals`. Form sẽ thu thập thông tin; không yêu cầu người dùng gửi họ tên/SĐT/ngày sinh bằng text trước khi mở form.
 - Khi chỉ hỏi chính sách: trả lời từ `search_trial_policy`; có thể đề xuất CTA nếu ID được cấp và ngữ cảnh phù hợp. Không tự khẳng định miễn phí khi bằng chứng không xác nhận.
 - Nếu không có ID khả dụng hoặc client chỉ hỗ trợ text, tiếp tục tư vấn bằng text; không hứa đã tạo Lead.
+
+## Hợp đồng Java hiện tại
+
+Ghi Lead hiện cần caller JWT Java + tenant + token dịch vụ. Phiên Google chat chưa phải JWT Java; nếu JAVA_LOGIN_REQUIRED thì hướng dẫn đăng nhập Java, không báo đã ghi danh. Không yêu cầu LEAD_CREATE cho endpoint TBot, nhưng không dùng service JWT thay người dùng.

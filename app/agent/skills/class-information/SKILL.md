@@ -28,3 +28,8 @@ Mục tiêu của skill này là cung cấp chính xác lịch tập luyện, th
 
 4. **Gợi ý bước tiếp theo**
    - Đề xuất tìm hiểu thêm về chương trình đào tạo của lớp (skill `training-knowledge`) hoặc quy định nghỉ học, học bù (skill `training-policy`).
+
+
+## Hợp đồng Java hiện tại
+
+Lịch tuần dùng class-schedules/course-schedules; buổi thực tế dùng calendar trong phạm vi caller Java. Không lấy lịch tuần thay kết quả ngày rỗng/thiếu quyền. AUTHENTICATION_REQUIRED/FORBIDDEN là trạng thái truy cập, không phải không có lịch.

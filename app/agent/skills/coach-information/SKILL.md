@@ -26,3 +26,8 @@ Mục tiêu của skill này là cung cấp thông tin chính xác và tạo s�
 
 4. **Đề xuất bước tiếp theo**
    - Gợi ý phụ huynh tham khảo thêm cơ sở vật chất hoặc liên hệ đặt lịch gặp/học thử (skill `facilities-and-contact`).
+
+
+## Hợp đồng Java hiện tại
+
+Chỉ dùng knowledge và phân công ACTIVE trong scope caller Java. Không liệt kê danh bạ Person chưa lọc, không đưa birthDate/faceImagePath vào LLM hoặc UI. Thiếu quyền phải báo giới hạn nguồn.
