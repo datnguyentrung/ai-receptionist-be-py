@@ -77,6 +77,14 @@ class CapturedDataTool(FunctionTool):
             )
         ):
             return result
+        # Commands and source limitations must remain visible to the agent even in A2UI mode.
+        resources = result.get("resources", {}) if isinstance(result, dict) else {}
+        status_keys = ("status", "sourceStatus", "staffSourceStatus")
+        statuses = [source.get(key) for source in (result, resources) if isinstance(source, dict) for key in status_keys]
+        if any(value and value != "AVAILABLE" for value in statuses):
+            return result
+        if getattr(self.func, "__java_api_contract__", {}).get("mode") == "confirmed_java_caller_command":
+            return result
         invocation = current_presentation_invocation()
         if (
             invocation is None

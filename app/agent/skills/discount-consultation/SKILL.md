@@ -29,3 +29,8 @@ Mục tiêu của skill này là giúp phụ huynh nắm bắt các chương tr�
 4. **Trình bày kết quả minh bạch**
    - Hiển thị chi tiết: học phí gốc, ưu đãi được áp dụng, điều kiện kèm theo và số tiền dự kiến cần đóng.
    - Gợi ý chuyển sang skill `payment-consultation` nếu phụ huynh muốn biết cách thức thanh toán.
+
+
+## Hợp đồng Java hiện tại
+
+calculate_tuition chỉ chọn một training_plan_id/thời hạn đúng. months=0 dùng thời hạn gói; không nhân giá gói với months. Ưu đãi chỉ từ structured rules PUBLISHED PUBLIC cùng tenant, đủ ngày/gói/số học viên. Không chuyển passages thành quy tắc tính tiền. Không xác minh được mã thì không chốt số tiền sau giảm.

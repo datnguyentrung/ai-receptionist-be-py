@@ -71,6 +71,7 @@ class A2uiChatResponse(BaseModel):
     content: list[MarkdownContentBlock | A2uiContentBlock]
     fallback_used: bool = Field(default=False, alias="fallbackUsed")
     action_result: ActionResult | None = Field(default=None, alias="actionResult")
+    templates: dict[str, dict[str, Any]] | None = None
 
     model_config = ConfigDict(populate_by_name=True)
 

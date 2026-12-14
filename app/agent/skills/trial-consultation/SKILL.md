@@ -16,7 +16,7 @@ Mục tiêu của skill này là giúp phụ huynh/học viên mới nắm rõ c
 ## Lộ trình thực hiện
 
 1. **Xác định nhu cầu học thử hay đăng ký chính thức**
-   - Nếu người dùng yêu cầu điền form đăng ký, ưu tiên FORM_MODE của Admission A2UI policy; không gọi tool tra cứu chỉ để biết các field đã có trong DTO. Chỉ gọi register_lead khi thông tin đã được người dùng xác nhận; Guest phải đăng nhập khi gửi, người đã đăng nhập không cần LEAD_CREATE.
+   - Nếu người dùng yêu cầu điền form đăng ký, hướng dẫn họ nhấn nút Đăng ký tập thử (`admission.open_trial_form`); không gọi tool tra cứu chỉ để biết các field đã có trong DTO và không tự dựng Form JSON. Chỉ gọi register_lead khi thông tin đã được người dùng xác nhận; Guest phải đăng nhập khi gửi, người đã đăng nhập không cần LEAD_CREATE.
    - Phân biệt người dùng đang hỏi về buổi học thử, thủ tục đăng ký nhập học, hoặc cả hai.
 
 2. **Tra cứu chính sách và quy trình**
@@ -30,3 +30,8 @@ Mục tiêu của skill này là giúp phụ huynh/học viên mới nắm rõ c
 
 4. **Chốt hỗ trợ**
    - Mời phụ huynh cung cấp khung giờ mong muốn hoặc thông tin liên hệ để được hỗ trợ xếp lịch nhanh nhất.
+
+
+## Hợp đồng Java hiện tại
+
+Ghi Lead hiện cần caller JWT Java + tenant + token dịch vụ. Phiên Google chat chưa phải JWT Java; nếu JAVA_LOGIN_REQUIRED thì hướng dẫn đăng nhập Java, không báo đã ghi danh. Không yêu cầu LEAD_CREATE cho endpoint TBot, nhưng không dùng service JWT thay người dùng.

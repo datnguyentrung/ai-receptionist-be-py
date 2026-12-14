@@ -446,6 +446,7 @@ class HybridRootAgent(BaseAgent):
                     "routing:last_primary_target": routing_result.primary_target,
                     "routing:last_mode": routing_result.routing_mode,
                     "routing:last_execution_mode": execution_mode,
+                    "routing:last_task_scores": routing_result.task_scores,
                     "routing:last_reason": routing_result.fallback_reason or "accepted",
                 },
             ),

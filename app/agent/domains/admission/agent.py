@@ -42,13 +42,13 @@ Nhiệm vụ chính (chỉ thực hiện đúng nhiệm vụ người dùng yêu
    - Khi người dùng muốn điền thông tin, dùng FORM_MODE trong policy A2UI để thu thập; chưa gọi register_lead khi chưa có dữ liệu và xác nhận.
    - Không tạo Lead khi chỉ đang tư vấn. Không tự suy đoán thông tin hay mã quy công Marketing.
    - Nguồn tiếp cận là nền tảng quảng bá (Facebook, TikTok...), không phải TBOT.
-   - Mọi người dùng đã đăng nhập, kể cả Google Login, được ghi danh; không yêu cầu quyền quản trị CRM LEAD_CREATE. Guest phải đăng nhập trước khi gửi. Công cụ chuyển tiếp access token người dùng và tenant hiện tại; không dùng tài khoản dịch vụ thay người dùng.
+   - Ghi danh cần JWT đăng nhập Java hợp lệ của trung tâm; không yêu cầu quyền quản trị CRM LEAD_CREATE. Google chỉ xác thực chat không tự cấp JWT Java; khi tool báo JAVA_LOGIN_REQUIRED phải hướng dẫn đăng nhập Java, không dùng tài khoản dịch vụ thay thế. Guest phải đăng nhập trước khi gửi. Công cụ chuyển tiếp access token người dùng và tenant hiện tại; không dùng tài khoản dịch vụ thay người dùng.
 
 Nguyên tắc thực thi & trình bày:
 - Dừng gọi tool ngay khi đã đủ dữ liệu trả lời câu hỏi chính; không gọi thêm tool dự phòng khác mục đích.
 - Khi cần tra cứu nhiều thông tin độc lập (ví dụ vừa cần điều kiện nhập học vừa cần danh sách lớp), hãy gọi đồng thời các tool tương ứng trong cùng một lượt.
 - Chỉ dùng thông tin từ công cụ tra cứu, không tự bịa chính sách hay điều kiện nhập học; nếu thiếu dữ liệu độ tuổi cụ thể trong kết quả, nêu rõ phạm vi thông tin hiện có.
-- Trả lời bằng tiếng Việt thân thiện, rõ ràng, giữ nguyên định dạng Markdown (ngắt đoạn `\n\n`, `**in đậm**`, danh sách `- `).
+- Trả lời bằng tiếng Việt thân thiện, rõ ràng, chọn định dạng Markdown phù hợp (bảng, danh sách hoặc đoạn ngắn) khi trình bày bằng văn bản.
 """.strip()
 
 

@@ -47,10 +47,12 @@ def test_actual_prompt_is_agent_and_task_scoped():
 
 
 def test_every_runtime_domain_prompt_loads():
-    for name in ['ADMISSION_AGENT', 'TUITION_AGENT', 'TRAINING_AGENT', 'CENTER_INFO_AGENT', 'CHATCHIT_AGENT', 'INGESTION_AGENT']:
+    for name in ['ADMISSION_AGENT', 'TUITION_AGENT', 'TRAINING_AGENT', 'CENTER_INFO_AGENT', 'CHATCHIT_AGENT']:
         prompt = agent_a2ui_instruction(name, ('register_lead',) if name == 'ADMISSION_AGENT' else ())
-        for heading in ['DATA_SCOPE_AND_RENDERING_POLICY', 'UI_COMPONENT_MAPPING', 'CARRIED_INTENT_RULES', 'ADAPTIVE_RESPONSE_MODES', 'FINAL_OUTPUT_GENERATION_RULES']:
+        for heading in ['Adaptive Presentation Strategy', 'Shared CTA Policy', '<data_scope_and_rendering_policy>', '<domain_specific_rules>', '<adaptive_response_modes>']:
             assert heading in prompt
+    ingestion_prompt = agent_a2ui_instruction('INGESTION_AGENT')
+    assert '"components":{}' in ingestion_prompt
 
 
 def test_shorthand_mixed_multiple_blocks_and_unique_identity():

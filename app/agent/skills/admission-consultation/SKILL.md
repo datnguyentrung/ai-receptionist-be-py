@@ -28,3 +28,8 @@ Mục tiêu của skill này là giải đáp chính xác điều kiện nhập 
 
 4. **Đề xuất bước tiếp theo**
    - Chủ động gợi ý phụ huynh chọn lớp phù hợp (chuyển sang skill `class-recommendation`) hoặc tìm hiểu chính sách học thử (chuyển sang skill `trial-consultation`).
+
+
+## Hợp đồng Java hiện tại
+
+Điều kiện tuổi/hồ sơ thuộc GraphRAG admission_onboarding; quota REQUIRED/STANDARD nằm trong TrainingPlan, không gọi API requirements/access-rules đã bị xóa.

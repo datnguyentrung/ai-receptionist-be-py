@@ -1,5 +1,6 @@
 """Các công cụ tra cứu và tư vấn tuyển sinh cho Admission Agent."""
 
+from app.agent.tools.catalog_contracts import advisory_plan_catalog, optional_caller_records, public_staff_projection
 import asyncio
 from typing import Any
 
@@ -26,44 +27,17 @@ _COURSE_COLLECTION = CatalogCollectionSpec(
 
 
 async def search_admission_knowledge(query: str) -> dict[str, Any]:
-    """Tra cứu điều kiện nhập học, độ tuổi tiếp nhận và quy định tuyển sinh từ GraphRAG kết hợp yêu cầu gói tập từ Java.
+    """Tra cứu điều kiện tuổi, hồ sơ và nhập học từ knowledge tuyển sinh.
 
     Args:
-        query: Câu hỏi hoặc từ khóa về điều kiện nhập học, độ tuổi, hồ sơ tuyển sinh.
+        query: Câu hỏi về điều kiện nhập học; quota buổi học thuộc TrainingPlan.
     """
-    graph_task = retrieve_scope_knowledge(
+    context = await retrieve_scope_knowledge(
         query or "điều kiện nhập học độ tuổi tiếp nhận trẻ em hồ sơ tuyển sinh",
         "admission_onboarding",
     )
-    java_task = list_resource("/training-plan-requirements")
-    graph_context, java_result = await asyncio.gather(
-        graph_task, java_task, return_exceptions=True
-    )
-    if isinstance(graph_context, BaseException):
-        raise graph_context
-    if isinstance(java_result, JavaCatalogError):
-        if graph_context.get("passages") or graph_context.get("facts"):
-            return tool_result(
-                query,
-                {
-                    "trainingPlanRequirements": [],
-                    "graphKnowledge": graph_context,
-                },
-                "Trả về điều kiện nhập học và độ tuổi tiếp nhận từ GraphRAG (Java Catalog tạm thời không khả dụng).",
-            )
-        return tool_error(query, java_result)
-    if isinstance(java_result, BaseException):
-        raise java_result
-
-    requirements = filter_by_query(java_result, query)
-    return tool_result(
-        query,
-        {
-            "trainingPlanRequirements": requirements,
-            "graphKnowledge": graph_context,
-        },
-        "Kết hợp điều kiện nhập học/độ tuổi tiếp nhận từ GraphRAG và yêu cầu số buổi gói đào tạo từ Java API.",
-    )
+    return tool_result(query, {"graphKnowledge": context},
+                       "Điều kiện tuyển sinh từ GraphRAG; không dùng quota gói làm điều kiện tuổi.")
 
 
 async def search_class_knowledge(query: str) -> dict[str, Any]:
@@ -100,7 +74,7 @@ async def recommend_class(
         f"gợi ý lớp học độ tuổi {age} mục tiêu {goal} lịch {schedule_preference}".strip(),
         TOOL_SCOPE_MAP["recommend_class"],
     )
-    java_task = get_resource("/training-plans/registration-catalog")
+    java_task = advisory_plan_catalog(FunctionCatalogReader(list_resource, get_resource))
     graph_context, java_result = await asyncio.gather(
         graph_task, java_task, return_exceptions=True
     )
@@ -129,7 +103,7 @@ async def recommend_class(
             "registrationCatalog": catalog,
             "graphKnowledge": graph_context,
         },
-        "Kết hợp dữ liệu gói/lịch từ Java API và hồ sơ độ tuổi/mục tiêu từ GraphRAG.",
+        "Kết hợp gói đào tạo từ Java API (không phải lịch đăng ký theo ngày) và hồ sơ độ tuổi/mục tiêu từ GraphRAG.",
     )
 
 
@@ -152,7 +126,7 @@ async def search_registration_process(query: str) -> dict[str, Any]:
         query or "quy trình đăng ký nhập học",
         TOOL_SCOPE_MAP["search_registration_process"],
     )
-    java_task = get_resource("/training-plans/registration-catalog")
+    java_task = advisory_plan_catalog(FunctionCatalogReader(list_resource, get_resource))
     graph_context, java_result = await asyncio.gather(
         graph_task, java_task, return_exceptions=True
     )
@@ -179,7 +153,7 @@ async def search_registration_process(query: str) -> dict[str, Any]:
             "registrationCatalog": catalog,
             "graphKnowledge": graph_context,
         },
-        "Kết hợp danh mục gói/lịch từ Java API và quy trình/hồ sơ đăng ký từ GraphRAG.",
+        "Kết hợp danh mục gói từ Java API; lịch đăng ký theo ngày cần quyền Java riêng và quy trình/hồ sơ đăng ký từ GraphRAG.",
     )
 
 

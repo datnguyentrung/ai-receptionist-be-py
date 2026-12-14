@@ -132,7 +132,7 @@ def test_catalog_transport_cache_is_scoped_to_execution_budget(monkeypatch) -> N
                 calls += 1
                 return [{"trainingPlanId": "p1"}]
 
-        monkeypatch.setattr(java_catalog_tools, "java_catalog_client", Client)
+        monkeypatch.setattr(java_catalog_tools, "java_catalog_client", lambda path="": Client())
         budget = ExecutionBudget(tenant_id="tenant-a")
         token = current_execution_budget.set(budget)
         try:

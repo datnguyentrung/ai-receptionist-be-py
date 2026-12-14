@@ -5,7 +5,7 @@ from datetime import date
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from app.clients.java_lead_client import JavaLeadClient, JavaLeadError
 from app.core.config import settings
@@ -22,6 +22,14 @@ class TbotLeadInput(BaseModel):
     referralJourneyToken: str | None = Field(default=None, max_length=2048)
     note: str | None = Field(default=None, max_length=1000)
 
+    @field_validator("email")
+    @classmethod
+    def email_format(cls, value: str | None) -> str | None:
+        if value is not None and ("@" not in value or any(c.isspace() for c in value)
+                                  or not all(value.split("@")) or value.count("@") != 1):
+            raise ValueError("Invalid email address")
+        return value
+
 
 async def register_lead(full_name: str, phone_number: str, birth_date: str, email: str = "",
                         acquisition_source: str = "", marketing_content_id: str = "",
@@ -30,14 +38,18 @@ async def register_lead(full_name: str, phone_number: str, birth_date: str, emai
 
     Never infer DOB, advertising source, post IDs or a journey token. Do not register someone
     merely asking for advice. There is no conversation-ID parameter or conversation persistence.
-    Any authenticated caller may register, including Google Login users without CRM permissions.
+    A valid Java caller JWT is required; Google chat identity alone is not a Java write credential.
     Java revalidates authentication, tenant and business rules; guests must not create Leads.
     """
     if not confirmed:
         return {"status": "CONFIRMATION_REQUIRED", "message": "Cần xác nhận thông tin trước khi ghi danh."}
     ctx = get_current_tenant_context()
-    if ctx is None or not ctx.user_access_token.strip() or not settings.INTERNAL_GATEWAY_TOKEN.strip():
+    if ctx is not None and ctx.source == "supabase":
+        return {"status": "JAVA_LOGIN_REQUIRED", "message": "Phiên Google dùng được cho chat; ghi danh hiện cần phiên đăng nhập Java của trung tâm."}
+    if ctx is None or not ctx.user_access_token.strip():
         return {"status": "AUTHENTICATION_REQUIRED", "message": "Vui lòng đăng nhập để ghi danh qua TBot."}
+    if not settings.INTERNAL_GATEWAY_TOKEN.strip():
+        return {"status": "SERVICE_UNAVAILABLE", "message": "Dịch vụ ghi danh chưa được cấu hình. Vui lòng liên hệ trung tâm."}
     try:
         request = TbotLeadInput.model_validate({"fullName": full_name.strip(), "phoneNumber": phone_number.strip(),
             "birthDate": birth_date, "email": email.strip() or None, "acquisitionSource": acquisition_source.strip().upper() or None,

@@ -30,3 +30,8 @@ Mục tiêu của skill này là cung cấp thông tin minh bạch, đầy đủ
 
 4. **Đề xuất bước tiếp theo**
    - Gợi ý kiểm tra các ưu đãi đang áp dụng hoặc tính tổng học phí dự kiến (chuyển sang skill `discount-consultation`), hoặc hướng dẫn phương thức thanh toán (skill `payment-consultation`).
+
+
+## Hợp đồng Java hiện tại
+
+finalPrice là giá toàn gói durationMonths, không phải đơn giá tháng. TrainingPlanAddon chỉ là bổ sung buổi tập; giá dụng cụ cần knowledge riêng.

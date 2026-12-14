@@ -17,6 +17,8 @@ from app.services.ontology.ownership_registry import (
     VisibilityLevel,
 )
 
+LAYER_1_CONTRACT_VERSION = "java-course-owned-20261211-v2"
+
 LAYER_1_LAYER = "LAYER_1_BUSINESS"
 LAYER_1_OWNERSHIP = "BUSINESS_API"
 LAYER_1_SYNC_MODE = "REFERENCE_ONLY"
@@ -32,8 +34,6 @@ _LAYER_1_OWNER_AGENTS: dict[str, tuple[str, ...]] = {
     "class_session": ("training",),
     "training_plan": ("admission", "tuition", "training"),
     "training_plan_addon": ("tuition",),
-    "training_plan_requirement": ("admission", "training"),
-    "training_plan_access_rule": ("admission", "training"),
     "belt_exam": ("training",),
 }
 
@@ -48,8 +48,6 @@ _LAYER_1_REFERENCE_ID_FIELDS: dict[str, str] = {
     "class_session": "session_id",
     "training_plan": "training_plan_id",
     "training_plan_addon": "training_plan_addon_id",
-    "training_plan_requirement": "training_plan_requirement_id",
-    "training_plan_access_rule": "training_plan_access_rule_id",
     "belt_exam": "belt_exam_id",
 }
 
@@ -95,7 +93,7 @@ def get_layer1_entity_governance(spec: dict[str, Any]) -> GovernanceMetadata:
         visibility=VisibilityLevel.PUBLIC,
         ownerAgentKeys=owner_agents,
         reviewRequired=False,
-        sourceBinding=meta.get("sourceBinding") or meta.get("source_binding"),
+        sourceBinding={**(meta.get("sourceBinding") or meta.get("source_binding") or {}), "contractVersion": LAYER_1_CONTRACT_VERSION},
     )
 
 
@@ -304,48 +302,6 @@ LAYER_1_ENTITY_TYPES: tuple[dict[str, Any], ...] = (
         },
     },
     {
-        "technical_name": "training_plan_requirement",
-        "display_name": "Training Plan Requirement",
-        "description": "Yêu cầu số buổi mỗi tuần theo loại buổi của gói đào tạo (be-java Catalog\\TrainingPlanRequirement).",
-        "identity_strategy": {
-            "required": ["training_plan_requirement_id"],
-            "businessKey": "training_plan_requirement_id",
-        },
-        "metadata": {
-            "layer": LAYER_1_LAYER,
-            "ownership": LAYER_1_OWNERSHIP,
-            "sync_mode": LAYER_1_SYNC_MODE,
-            "domain": "Catalog",
-            "source_binding": {
-                "service": "be-java",
-                "entity": "com.dat.ai_receptionist_web.domain.Catalog.TrainingPlanRequirement",
-                "endpoints": ["GET /api/v1/training-plan-requirements"],
-                "id_field": "trainingPlanRequirementId",
-            },
-        },
-    },
-    {
-        "technical_name": "training_plan_access_rule",
-        "display_name": "Training Plan Access Rule",
-        "description": "Quy tắc ánh xạ gói đào tạo tới lớp học được phép tham gia (be-java Catalog\\TrainingPlanAccessRule).",
-        "identity_strategy": {
-            "required": ["training_plan_access_rule_id"],
-            "businessKey": "training_plan_access_rule_id",
-        },
-        "metadata": {
-            "layer": LAYER_1_LAYER,
-            "ownership": LAYER_1_OWNERSHIP,
-            "sync_mode": LAYER_1_SYNC_MODE,
-            "domain": "Catalog",
-            "source_binding": {
-                "service": "be-java",
-                "entity": "com.dat.ai_receptionist_web.domain.Catalog.TrainingPlanAccessRule",
-                "endpoints": ["GET /api/v1/training-plan-access-rules"],
-                "id_field": "trainingPlanAccessRuleId",
-            },
-        },
-    },
-    {
         "technical_name": "belt_exam",
         "display_name": "Belt Exam",
         "description": "Thông tin kỳ thi thăng đai (be-java Training\\BeltExam, chỉ metadata kỳ thi).",
@@ -428,7 +384,6 @@ LAYER_1_PROPERTIES: dict[str, tuple[PropertySpec, ...]] = {
     "class_schedule": (
         ("schedule_id", "Schedule ID", OntologyPropertyDataType.UUID, True, False, {}, "UUID khung giờ"),
         ("weekday", "Weekday", OntologyPropertyDataType.STRING, True, False, {"enum_ref": "Weekday"}, "Thứ trong tuần"),
-        ("location", "Location", OntologyPropertyDataType.STRING, True, False, {"enum_ref": "ScheduleLocation"}, "Phòng/khu vực tập"),
         ("start_time", "Start Time", OntologyPropertyDataType.STRING, True, False, {}, "Giờ bắt đầu"),
         ("end_time", "End Time", OntologyPropertyDataType.STRING, True, False, {}, "Giờ kết thúc"),
         ("status", "Status", OntologyPropertyDataType.STRING, True, False, {"enum_ref": "ScheduleStatus"}, "Trạng thái lịch"),
@@ -441,8 +396,9 @@ LAYER_1_PROPERTIES: dict[str, tuple[PropertySpec, ...]] = {
         ("status", "Status", OntologyPropertyDataType.STRING, True, False, {"enum_ref": "ScheduleStatus"}, "Trạng thái"),
     ),
     "training_plan": (
+        ("required_sessions_per_week", "Required Sessions/Week", OntologyPropertyDataType.INTEGER, True, False, {"min": 0}, "Quota REQUIRED của gói"),
+        ("standard_sessions_per_week", "Standard Sessions/Week", OntologyPropertyDataType.INTEGER, True, False, {"min": 0}, "Quota STANDARD của gói"),
         ("training_plan_id", "Training Plan ID", OntologyPropertyDataType.UUID, True, False, {}, "UUID gói đào tạo"),
-        ("name", "Plan Name", OntologyPropertyDataType.STRING, True, False, {}, "Tên gói đào tạo"),
         ("level", "Level", OntologyPropertyDataType.STRING, True, False, {"enum_ref": "ScheduleLevel"}, "Cấp độ"),
         ("duration_months", "Duration Months", OntologyPropertyDataType.INTEGER, True, False, {"min": 1}, "Số tháng"),
         ("included_session_count", "Included Sessions", OntologyPropertyDataType.INTEGER, True, False, {"min": 0}, "Tổng số buổi"),
@@ -456,15 +412,6 @@ LAYER_1_PROPERTIES: dict[str, tuple[PropertySpec, ...]] = {
         ("extra_sessions_per_week", "Extra Sessions/Week", OntologyPropertyDataType.INTEGER, True, False, {"min": 0}, "Số buổi thêm mỗi tuần"),
         ("price", "Price", OntologyPropertyDataType.FLOAT, True, False, {"min": 0}, "Đơn giá"),
         ("status", "Status", OntologyPropertyDataType.STRING, True, False, {"enum_ref": "AddonStatus"}, "Trạng thái"),
-    ),
-    "training_plan_requirement": (
-        ("training_plan_requirement_id", "Requirement ID", OntologyPropertyDataType.UUID, True, False, {}, "UUID yêu cầu gói"),
-        ("session_type", "Session Type", OntologyPropertyDataType.STRING, True, False, {"enum_ref": "SessionType"}, "Loại buổi học"),
-        ("sessions_per_week", "Sessions/Week", OntologyPropertyDataType.INTEGER, True, False, {"min": 1}, "Số buổi mỗi tuần"),
-    ),
-    "training_plan_access_rule": (
-        ("training_plan_access_rule_id", "Access Rule ID", OntologyPropertyDataType.UUID, True, False, {}, "UUID quy tắc truy cập"),
-        ("session_type", "Session Type", OntologyPropertyDataType.STRING, True, False, {"enum_ref": "SessionType"}, "Loại buổi học"),
     ),
     "belt_exam": (
         ("belt_exam_id", "Belt Exam ID", OntologyPropertyDataType.UUID, True, False, {}, "UUID kỳ thi lên đai"),
@@ -495,10 +442,8 @@ LAYER_1_RELATIONSHIPS: tuple[tuple[str, str, str, RelationshipCardinality, str],
     ("person", "assigned_to_course_schedule", "course_schedule", RelationshipCardinality.MANY_TO_MANY, "HLV phụ trách lịch khóa học (CourseStaffAssignment)"),
     ("course", "has_course_schedule", "course_schedule", RelationshipCardinality.ONE_TO_MANY, "Khóa học có lịch vận hành"),
     ("course_schedule", "uses_class_schedule", "class_schedule", RelationshipCardinality.MANY_TO_ONE, "Lịch khóa học dùng khung giờ"),
+    ("training_plan", "belongs_to_course", "course", RelationshipCardinality.MANY_TO_ONE, "Gói đào tạo thuộc đúng một Course; level kế thừa từ Course"),
     ("training_plan", "has_addon", "training_plan_addon", RelationshipCardinality.ONE_TO_MANY, "Gói đào tạo có gói bổ sung"),
-    ("training_plan", "has_requirement", "training_plan_requirement", RelationshipCardinality.ONE_TO_MANY, "Gói đào tạo có yêu cầu số buổi"),
-    ("training_plan", "has_access_rule", "training_plan_access_rule", RelationshipCardinality.ONE_TO_MANY, "Gói đào tạo có quy tắc truy cập lớp"),
-    ("training_plan_access_rule", "grants_access_to_course", "course", RelationshipCardinality.MANY_TO_ONE, "Quy tắc cho phép tham gia lớp học"),
     ("course_staff_assignment", "assigns_person", "person", RelationshipCardinality.MANY_TO_ONE, "Phân công nhân sự/HLV"),
     ("course_staff_assignment", "assigned_for_course_schedule", "course_schedule", RelationshipCardinality.MANY_TO_ONE, "Phân công cho lịch khóa học"),
     ("class_session", "belongs_to_course_schedule", "course_schedule", RelationshipCardinality.MANY_TO_ONE, "Buổi học thuộc lịch khóa học"),
@@ -510,7 +455,7 @@ LAYER_1_ALIASES: dict[str, tuple[str, ...]] = {
     "course": ("lop hoc", "khoa hoc", "class"),
     "class_schedule": ("lich tap", "ca hoc", "khung gio"),
     "training_plan": ("goi hoc", "goi dao tao", "goi hoc phi"),
-    "training_plan_addon": ("phu phi", "vo phuc", "dung cu", "goi bo sung"),
+    "training_plan_addon": ("bo sung buoi tap", "goi bo sung", "quota bo sung"),
     "belt_exam": ("ky thi len dai", "thi thang cap"),
 }
 

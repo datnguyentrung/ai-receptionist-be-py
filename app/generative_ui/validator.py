@@ -105,11 +105,25 @@ def validate_a2ui_messages(
                 event = value.get("event")
                 if isinstance(event, dict):
                     name = event.get("name", "")
-                    action_registry.require([name])
+                    definition = action_registry.require([name])[0]
                     if allowed_actions is not None and name not in allowed_actions:
                         raise A2uiValidationFailure("Action outside agent/task scope")
-                    if name == "conversation.continue" and not event.get("context", {}).get("intent"):
+                    event_ctx = event.get("context") or {}
+                    if not isinstance(event_ctx, dict):
+                        raise A2uiValidationFailure("Action context must be an object")
+                    forbidden_keys = {"url", "endpoint", "handler", "apiUrl", "method"}
+                    if forbidden_keys & set(event_ctx):
+                        raise A2uiValidationFailure("Action context contains untrusted execution fields")
+                    if name == "conversation.continue" and not event_ctx.get("intent"):
                         raise A2uiValidationFailure("Conversational action requires carried intent")
+                    if definition.kind == "UI_LOCAL":
+                        from app.generative_ui.template_registry import template_registry
+                        tpl_id = event_ctx.get("templateId") or definition.template_id
+                        tpl_ver = event_ctx.get("templateVersion") or definition.template_version
+                        if not tpl_id or template_registry.get(str(tpl_id), str(tpl_ver) if tpl_ver else None) is None:
+                            raise A2uiValidationFailure("UI_LOCAL action references unknown template")
+                        if definition.template_id and tpl_id != definition.template_id:
+                            raise A2uiValidationFailure("UI_LOCAL action templateId mismatch")
                 for nested in value.values():
                     inspect(nested)
             elif isinstance(value, list):

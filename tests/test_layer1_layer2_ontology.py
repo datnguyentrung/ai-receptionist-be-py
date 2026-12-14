@@ -200,7 +200,7 @@ def test_center_profile_is_a_tenant_singleton_without_profile_code():
 
 
 def test_all_17_function_tools_have_valid_scope_and_are_wired():
-    assert len(TOOL_SCOPE_MAP) == 17
+    assert len(TOOL_SCOPE_MAP) == 20
     valid_scopes = set(LAYER_2_SCOPE_SPECS)
     for tool_name, scope_key in TOOL_SCOPE_MAP.items():
         assert scope_key in valid_scopes, f"{tool_name} -> unknown scope {scope_key}"

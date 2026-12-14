@@ -105,12 +105,11 @@ def constrain_agent_response(raw_response: str, agent: Any) -> str:
     """Apply actual agent/tool scope before parallel branches are joined."""
     if "<a2ui-json" not in raw_response:
         return raw_response
+    from app.generative_ui.action_registry import action_registry
     from app.generative_ui.instruction import scoped_components
     tools = tuple(getattr(tool, "name", getattr(tool, "__name__", ""))
                   for tool in getattr(agent, "tools", ()))
-    actions = ("conversation.continue",)
-    if agent.name == "ADMISSION_AGENT" and "register_lead" in tools:
-        actions += ("admission.register_lead",)
+    actions = action_registry.action_ids_for_agent(agent.name, tools, include_business=True)
     blocks, failed = compile_response(raw_response,
         allowed_components=scoped_components(agent.name, tools), allowed_actions=actions)
     if failed:

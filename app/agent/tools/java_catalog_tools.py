@@ -20,19 +20,30 @@ from app.core.config import settings
 from app.core.tenant_context import get_current_tenant_context
 
 
-def java_catalog_client() -> JavaCatalogClient:
-    """Build a short-lived client so FunctionTools remain safe in sync ADK calls."""
+# These resources resolve an active user/person in the Java service layer.
+CALLER_SCOPED_RESOURCES = ("/class-sessions", "/course-staff-assignments", "/me/", "/training-plans/registration-catalog")
+
+
+def requires_caller(path: str) -> bool:
+    return any(path == prefix or path.startswith(prefix.rstrip("/") + "/") for prefix in CALLER_SCOPED_RESOURCES)
+
+
+def java_catalog_client(path: str = "") -> JavaCatalogClient:
+    """Keep tenant-scoped internal reads separate from caller-scoped operations."""
     ctx = get_current_tenant_context()
-    effective_bearer = (
-        settings.JAVA_AGENT_API_TOKEN.strip()
-        or (ctx.user_access_token.strip() if ctx is not None else "")
-    )
+    if ctx is None or not ctx.tenant_id.strip():
+        raise JavaCatalogError(path, 401)
+    scoped = requires_caller(path)
+    caller = ctx.user_access_token.strip()
+    if scoped and not caller:
+        raise JavaCatalogError(path, 401)
+    internal = settings.INTERNAL_GATEWAY_TOKEN.strip()
+    # A deployment JWT may belong to another tenant. Never let it override the caller tenant.
+    bearer = caller if scoped or not internal else ""
     return JavaCatalogClient(
-        settings.JAVA_CLOUD_BASE_URL,
-        settings.JAVA_REQUEST_TIMEOUT_SECONDS,
-        effective_bearer,
-        tenant_id=ctx.tenant_id if ctx is not None else None,
-        internal_service_token=settings.INTERNAL_GATEWAY_TOKEN,
+        settings.JAVA_CLOUD_BASE_URL, settings.JAVA_REQUEST_TIMEOUT_SECONDS,
+        bearer, tenant_id=ctx.tenant_id,
+        internal_service_token="" if scoped else internal,
     )
 
 
@@ -46,7 +57,7 @@ async def list_resource(path: str, params: dict[str, Any] | None = None) -> list
         if hit:
             logger.info("JAVA_CATALOG_CACHE_HIT | kind=list | path=%s", path)
             return copy.deepcopy(cached)
-    async with java_catalog_client() as client:
+    async with java_catalog_client(path) as client:
         result = await client.get_page(f"/api/v1{path}", params)
     if budget is not None:
         await budget.store_resource_cache(cache_key, copy.deepcopy(result))
@@ -61,7 +72,7 @@ async def get_resource(path: str) -> Any:
         if hit:
             logger.info("JAVA_CATALOG_CACHE_HIT | kind=get | path=%s", path)
             return copy.deepcopy(cached)
-    async with java_catalog_client() as client:
+    async with java_catalog_client(path) as client:
         result = await client.get(f"/api/v1{path}")
     if budget is not None:
         await budget.store_resource_cache(cache_key, copy.deepcopy(result))

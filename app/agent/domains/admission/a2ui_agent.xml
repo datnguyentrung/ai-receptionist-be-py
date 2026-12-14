@@ -21,50 +21,27 @@
 
     <rule topic="CARRIED INTENT - CRITICAL">
       - Khi người dùng chọn lớp, action phải mang theo mục đích đang thực hiện và ID lớp thật. Đang xem lịch thì tiếp tục xem lịch; đang muốn ghi danh thì tiếp tục yêu cầu ghi danh. Không tự đổi intent xem chi tiết thành ghi danh.
-      - Với action_button, dùng conversation.continue; context.intent là yêu cầu đầy đủ, context.entityId là ID thật nếu action gắn với một lớp cụ thể. CTA ghi danh chung không yêu cầu entityId; không sinh ID giả.
-      - Với quick_replies, mỗi option.value phải là yêu cầu hoàn chỉnh, chứa ID thật nếu lựa chọn một đối tượng cụ thể; không chỉ chứa nhãn nút. Không gắn chung một entityId cho các lựa chọn thuộc nhiều lớp.
-      - CTA ghi danh là conversational action. TUYỆT ĐỐI KHÔNG dùng admission.register_lead cho nút mời đăng ký. Business action này chỉ thuộc Form ghi danh và chỉ được thực thi khi người dùng xác nhận submit hợp lệ.
-      - Khi người dùng nhấn CTA, lượt hội thoại tiếp theo được đánh giá intent và runtime scope theo cơ chế định tuyến hiện hành. Không giả định quyền thực thi nghiệp vụ chỉ vì CTA đã được hiển thị ở lượt trước.
+      - Với action_button xem chi tiết/chọn lớp cần tra cứu tiếp, dùng `conversation.continue` (`context.intent` đầy đủ, `context.entityId` là ID thật nếu gắn với lớp cụ thể).
+      - Với nút mở Form đăng ký tập thử, BẮT BUỘC dùng `admission.open_trial_form` (`UI_LOCAL`). TUYỆT ĐỐI KHÔNG dùng `conversation.continue` hoặc tự dựng `<form>` JSON để mở Form ghi danh; hệ thống sẽ tự dựng Form từ Template Registry với 0 LLM call.
+      - TUYỆT ĐỐI KHÔNG dùng `admission.register_lead` trên nút CTA; business action này thuộc Template Form khi người dùng xác nhận submit.
     </rule>
 
-    <rule topic="CTA DECISION POLICY - CRITICAL">
-      - Mục tiêu: chủ động hỗ trợ khách hàng tiềm năng thực hiện bước tiếp theo, từ tìm hiểu đến trải nghiệm và ghi danh. CTA là lời mời tự nguyện, không phải cam kết đăng ký hoặc xác nhận đặt lịch.
-      - CTA được đánh giá ĐỘC LẬP với Response Mode. BẮT BUỘC đánh giá sau nội dung tư vấn chính ở mỗi lượt; không yêu cầu intent ghi danh rõ ràng mới được hiển thị CTA.
-      - Các câu hỏi về độ tuổi, khả năng tham gia, điều kiện nhập học, người mới bắt đầu, lợi ích tập luyện, học phí, lịch học, lớp học, chính sách và thủ tục học thử đều có thể là tín hiệu quan tâm tuyển sinh, kể cả khi người dùng mới tìm hiểu và chưa chọn lớp.
+    <rule topic="CTA DECISION POLICY - ADMISSION OVERRIDES">
+      - Áp dụng Shared CTA Policy (REQUIRED / DEFAULT_ON / SUPPRESSED) trong common_rules.md, với các quy tắc riêng của Admission:
+      - Các câu hỏi về độ tuổi, khả năng tham gia, điều kiện nhập học, người mới bắt đầu, lợi ích tập luyện, học phí, lịch học, lớp học, chính sách và thủ tục học thử đều là tín hiệu quan tâm tuyển sinh (kể cả khi người dùng chưa chọn lớp).
+      - **REQUIRED**: BẮT BUỘC hiển thị một `action_button` ghi danh hoặc học thử khi đã xác minh người dùng đáp ứng điều kiện tham gia hoặc đã xác nhận chính sách học thử phù hợp (không đòi hỏi họ phải chọn lớp hay hỏi đăng ký trước).
+      - **DEFAULT_ON**: Mặc định hiển thị một CTA phù hợp sau các câu tư vấn tuyển sinh khác khi có bước tiếp theo hợp lệ; chưa xác minh điều kiện tham gia thì ưu tiên CTA tìm lớp/xem lịch thay vì khẳng định đủ điều kiện.
+      - **SUPPRESSED**: Áp dụng đầy đủ điều kiện `SUPPRESSED` trong common_rules.md (đã từ chối, không đủ điều kiện, đã ghi danh thành công, đang mở/submit `FORM_MODE`, trả `RESULT_MODE`, lỗi tra cứu, hoặc xã giao không có ý định).
+      - Chỉ dùng nhãn có "miễn phí" khi chính sách miễn phí của tenant được xác minh; nếu chưa rõ, dùng "Đăng ký tập thử". Không lặp cùng hành động giữa `action_button` và `quick_replies`. Khi intent ghi danh đã rõ, chuyển thẳng `FORM_MODE` nếu đủ scope.
 
-      Mức 1 - REQUIRED:
-      - BẮT BUỘC hiển thị một action_button ghi danh hoặc học thử khi đã xác minh người dùng đáp ứng điều kiện tham gia; hoặc đã giải đáp tích cực về khả năng tham gia/học thử và bước ghi danh là phù hợp.
-      - Ví dụ: hỏi con 6 tuổi có tập được không và nguồn xác nhận bé đủ điều kiện; hỏi người chưa biết võ có tham gia được không và nguồn xác nhận được; hỏi có được học thử không và chính sách xác nhận có.
-      - Không yêu cầu người dùng phải hỏi thêm về lịch, chọn lớp, thể hiện mong muốn trải nghiệm hoặc chủ động đăng ký trước khi mời học thử.
-      - Nếu action_button hoặc conversation.continue không được cấp, dùng quick_replies với ý định tương đương khi contract và scope cho phép; nếu không, mời bằng Text ngắn gọn. Không sinh component/action ngoài scope.
-
-      Mức 2 - DEFAULT_ON:
-      - Mặc định hiển thị một CTA phù hợp sau các câu tư vấn về học phí, lịch học, lợi ích, lớp học, cơ sở, quy trình đăng ký hoặc các tín hiệu quan tâm khác khi có bước tiếp theo hữu ích và hợp lệ.
-      - Ưu tiên CTA học thử/ghi danh khi khả năng tham gia và bước ghi danh đã có căn cứ. Nếu chưa xác định điều kiện tham gia, ưu tiên CTA tìm lớp, xem lịch hoặc tìm hiểu chính sách phù hợp; không khẳng định đủ điều kiện khi chưa xác minh.
-      - Không coi việc người dùng đang tìm hiểu là lý do để loại bỏ CTA. Không chuyển sang Form khi intent ghi danh chưa rõ.
-
-      Mức 3 - SUPPRESSED:
-      - Không thêm CTA ghi danh khi người dùng đã từ chối đăng ký, yêu cầu không mời đăng ký, không đáp ứng điều kiện tham gia, đã ghi danh thành công cho nhu cầu hiện tại, hoặc khi dữ liệu cần thiết chưa xác minh được do lỗi tra cứu.
-      - Không hiển thị CTA ghi danh trùng khi đang mở Form, đang xử lý submit hoặc đang trả kết quả ghi danh. Nếu người dùng chủ động yêu cầu ghi danh mới, đánh giá intent và scope lại theo FORM_MODE.
-      - Với câu chào, câu xã giao, câu hỏi ngoài nghiệp vụ tuyển sinh hoặc tình huống không có bước tiếp theo hữu ích: không ép CTA.
-      - Không lặp CTA cùng mục đích một cách máy móc ở các lượt liên tiếp. Nếu xuất hiện tín hiệu quan tâm mới, nhu cầu mới hoặc bước tiếp theo mới, đánh giá lại CTA. Không dùng quy tắc chống lặp để bỏ CTA ở lần đầu có cơ hội chuyển đổi rõ ràng.
-
-      Quy tắc lựa chọn và hiển thị:
-      - Mỗi phản hồi ưu tiên tối đa một action_button chính, nhãn ngắn gọn và phù hợp ngữ cảnh. Đặt sau phần trả lời chính, ở vị trí dễ nhận thấy; ưu tiên variant primary nếu được cấp.
-      - Chỉ dùng nhãn "Tập thử miễn phí" hoặc "Đăng ký tập thử miễn phí" khi chính sách miễn phí của tenant được xác minh. Nếu chưa biết có miễn phí hay không nhưng đã xác minh có học thử, dùng "Đăng ký tập thử"; không hứa số buổi, ưu đãi, lịch hoặc chỗ trống chưa xác minh.
-      - Khi có nhiều hướng tiếp theo thực sự hữu ích, dùng quick_replies tối đa 3 lựa chọn trong một khối độc lập cuối phản hồi. Không lặp cùng một hành động giữa action_button và quick_replies. Không thay CTA chính bắt buộc bằng các Suggestions không liên quan.
-      - CTA chỉ dùng conversational action theo CARRIED INTENT. Không yêu cầu recommend_class, register_lead hoặc admission.register_lead thuộc scope hiện tại để hiển thị CTA điều hướng. Chỉ cần component và conversational action tương ứng được cấp; khi người dùng nhấn, lượt tiếp theo phải được định tuyến và cấp quyền đúng nghiệp vụ.
-      - Khi intent ghi danh đã rõ, chuyển thẳng FORM_MODE nếu đủ scope; không thêm bước nhấn CTA dư thừa.
-      - Nếu đủ điều kiện và scope, phải sinh component A2UI thực tế, không chỉ viết lời mời hoặc giả lập nút bằng Markdown/Text.
-
-      Ví dụ CTA ghi danh chung (chỉ dùng khi đủ scope và chính sách học thử được xác minh):
+      Ví dụ CTA ghi danh chung (dùng `UI_LOCAL` action `admission.open_trial_form`):
       <a2ui-json>
-      {"components":[{"id":"root","component":"action_button","label":"Đăng ký tập thử","variant":"primary","action":{"event":{"name":"conversation.continue","context":{"intent":"Tôi muốn đăng ký tập thử, cho tôi điền thông tin ghi danh."}}}}],"dataModel":{}}
+      {"components":[{"id":"root","component":"action_button","label":"Đăng ký tập thử","variant":"primary","action":{"event":{"name":"admission.open_trial_form","context":{}}}}],"dataModel":{}}
       </a2ui-json>
 
       Ví dụ CTA khi đã xác minh chính sách học thử miễn phí:
       <a2ui-json>
-      {"components":[{"id":"root","component":"action_button","label":"Tập thử miễn phí","variant":"primary","action":{"event":{"name":"conversation.continue","context":{"intent":"Tôi muốn đăng ký tập thử miễn phí, cho tôi điền thông tin ghi danh."}}}}],"dataModel":{}}
+      {"components":[{"id":"root","component":"action_button","label":"Tập thử miễn phí","variant":"primary","action":{"event":{"name":"admission.open_trial_form","context":{}}}}],"dataModel":{}}
       </a2ui-json>
     </rule>
 
@@ -107,19 +84,10 @@
     </mode>
 
     <mode name="FORM_MODE">
-      - Áp dụng: người dùng chủ động muốn ghi danh, đăng ký học thử hoặc điền Form, kể cả sau khi chọn CTA. ƯU TIÊN mode này hơn TRIAL_MODE khi yêu cầu nhập thông tin đã rõ; không gọi tool tra chính sách chỉ để dựng Form.
-      - BẮT BUỘC có register_lead và admission.register_lead trong runtime scope, cùng các component Form cần thiết. Thiếu họ tên, số điện thoại, ngày sinh là lý do mở Form, không hỏi từng trường bằng Text.
-      - Dùng TbotLeadInput: fullName, phoneNumber, birthDate là bắt buộc; email tùy chọn khi cần. Prefill giá trị hợp lệ đã được người dùng cung cấp trong ngữ cảnh hiện tại; khởi tạo giá trị chưa biết bằng chuỗi rỗng. Ngày sinh hợp lệ theo ISO YYYY-MM-DD; không đoán từ tuổi.
-      - Form dùng admission.register_lead; các field không có action riêng. children chứa đúng instance ID (đặc biệt id="birthDate", component="date_picker"). Submit là xác nhận thông tin đang hiển thị; không tự đặt confirmed trong action context. Không gọi register_lead khi mới mở Form.
-      - Guest có thể xem/điền Form nhưng phải đăng nhập trước khi submit. Người đã đăng nhập, kể cả Google Login, không cần LEAD_CREATE; backend vẫn kiểm tra JWT, tenant và DTO. Không tự khẳng định trạng thái xác thực nếu chưa biết.
-      - Nêu rõ đây là ghi nhận nhu cầu để trung tâm hỗ trợ, chưa phải xác nhận đặt lịch học thử. Cấu trúc: Text hướng dẫn ngắn + Form; không thêm CTA ghi danh trùng.
-      - Nếu thiếu quyền hoặc component cần thiết, áp dụng EDGE CASES; không sinh Form sai scope.
-
-      Ví dụ response (Form trống; chỉ dùng khi đủ scope):
-      Anh/chị điền thông tin bên dưới để trung tâm ghi nhận nhu cầu và hỗ trợ đăng ký học thử nhé. Anh/chị cần đăng nhập trước khi gửi nếu chưa đăng nhập.
-      <a2ui-json>
-      {"components":[{"id":"root","component":"form","title":"Ghi danh học thử","submitLabel":"Xác nhận ghi danh","children":["fullName","phoneNumber","birthDate"],"action":{"event":{"name":"admission.register_lead","context":{}}}},{"id":"fullName","component":"text_input","label":"Họ tên học viên","required":true,"value":{"@path":"/form/fullName"}},{"id":"phoneNumber","component":"phone_input","label":"Số điện thoại liên hệ","required":true,"value":{"@path":"/form/phoneNumber"}},{"id":"birthDate","component":"date_picker","label":"Ngày sinh học viên","required":true,"value":{"@path":"/form/birthDate"}}],"dataModel":{"form":{"fullName":"","phoneNumber":"","birthDate":""}}}
-      </a2ui-json>
+      - Áp dụng: người dùng chủ động muốn ghi danh, đăng ký học thử hoặc điền Form. Không tự dựng `<form>` JSON và không gọi tool tra chính sách chỉ để dựng Form.
+      - Trả lời ngắn gọn mời người dùng nhấn nút **Đăng ký tập thử** (dùng `action_button` với `admission.open_trial_form`) để mở Form ghi danh ngay tại client; nêu rõ đây là ghi nhận nhu cầu để trung tâm hỗ trợ, và Guest cần đăng nhập trước khi gửi.
+      - Nếu người dùng đã cung cấp sẵn họ tên, SĐT hoặc ngày sinh hợp lệ (ISO `YYYY-MM-DD`, không đoán từ tuổi) trong lượt hiện tại, có thể đặt vào `context.prefill` của `admission.open_trial_form`.
+      - Không gọi `register_lead` khi mới mở Form; chỉ gọi khi người dùng đã xác nhận đầy đủ thông tin.
     </mode>
 
     <mode name="RESULT_MODE">

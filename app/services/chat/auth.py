@@ -26,6 +26,7 @@ class ChatIdentity:
     permissions: tuple[str, ...] = ()
     user_access_token: str | None = None
     verified: bool = True
+    auth_provider: str = "java"
 
     @property
     def actor_id(self) -> str:
@@ -221,4 +222,4 @@ async def _resolve_supabase_identity(request: Request) -> ChatIdentity:
             raise HTTPException(401, "Invalid Google user identity")
     except (httpx.HTTPError, ValueError, TypeError, AttributeError) as exc:
         raise HTTPException(503, "Google authentication provider unavailable") from exc
-    return ChatIdentity(tenant_id=tenant_id, user_id=user_id, guest_id=None, is_guest=False)
+    return ChatIdentity(tenant_id=tenant_id, user_id=user_id, guest_id=None, is_guest=False, auth_provider="supabase")

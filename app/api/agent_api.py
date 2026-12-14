@@ -27,7 +27,20 @@ from google.genai import types
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.agent.agent import app as adk_app
-from app.core.observability import scrub_sensitive_data, set_span_output, trace_request_context
+from app.core.chat_error_handler import (
+    CHAT_FALLBACK_MESSAGES,
+    ChatErrorCode,
+    ClassifiedChatError,
+    build_fallback_chat_response,
+    build_fallback_content_blocks,
+    classify_chat_error,
+)
+from app.core.observability import (
+    scrub_sensitive_data,
+    set_span_error,
+    set_span_output,
+    trace_request_context,
+)
 from app.core.tenant_context import (
     TrustedTenantContext,
     resolve_direct_agent_context,
@@ -81,7 +94,7 @@ _STATUS_MESSAGES: dict[ChatStatus, str] = {
     ChatStatus.SEARCHING: "TBot đang tìm thông tin...",
     ChatStatus.GENERATING: "TBot đang soạn câu trả lời...",
     ChatStatus.COMPLETED: "",
-    ChatStatus.FAILED: "TBot chưa thể trả lời lúc này. Vui lòng thử lại.",
+    ChatStatus.FAILED: CHAT_FALLBACK_MESSAGES[ChatErrorCode.PROCESSING_FAILED],
 }
 
 
@@ -102,10 +115,13 @@ def _commit_final_response(
     request_id: str,
     content: str,
     content_blocks: list[dict[str, Any]] | None = None,
+    templates: dict[str, dict[str, Any]] | None = None,
     catalog_id: str | None = None,
     catalog_hash: str | None = None,
     message_id: str | None = None,
     conversation_id: str | None = None,
+    fallback_used: bool = False,
+    error_code: str | None = None,
 ) -> str:
     """Single commit point allowed to emit the atomic `final` SSE message."""
     cleaned = content.strip()
@@ -122,10 +138,16 @@ def _commit_final_response(
         payload["conversationId"] = conversation_id
     if content_blocks:
         payload["contentBlocks"] = content_blocks
+    if templates:
+        payload["templates"] = templates
     if catalog_id:
         payload["catalogId"] = catalog_id
     if catalog_hash:
         payload["catalogHash"] = catalog_hash
+    if fallback_used:
+        payload["fallbackUsed"] = True
+    if error_code:
+        payload["errorCode"] = error_code
     return _sse_frame("final", payload)
 
 
@@ -187,8 +209,6 @@ class AgentChatRequest(BaseModel):
     presentation_preference: Literal["AUTO", "TEXT_ONLY", "UI_ALLOWED"] = Field(
         default="AUTO", alias="presentationPreference"
     )
-
-    model_config = {"populate_by_name": True}
 
 
 @lru_cache(maxsize=1)
@@ -331,21 +351,22 @@ async def _run_agent_once(
     )
     draft_response = ""
     with tenant_context_scope(tenant_context):
-        async for event in runner.run_async(
-            user_id=scoped_user_id,
-            session_id=scoped_session_id,
-            new_message=user_content,
-            run_config=RunConfig(streaming_mode=StreamingMode.NONE),
-        ):
-            content = getattr(event, "content", None)
-            chunks = [
-                part.text
-                for part in (getattr(content, "parts", None) or [])
-                if not getattr(part, "thought", False)
-                and isinstance(getattr(part, "text", None), str)
-            ]
-            if chunks:
-                draft_response = "".join(chunks)
+        async with asyncio.timeout(75.0):
+            async for event in runner.run_async(
+                user_id=scoped_user_id,
+                session_id=scoped_session_id,
+                new_message=user_content,
+                run_config=RunConfig(streaming_mode=StreamingMode.NONE),
+            ):
+                content = getattr(event, "content", None)
+                chunks = [
+                    part.text
+                    for part in (getattr(content, "parts", None) or [])
+                    if not getattr(part, "thought", False)
+                    and isinstance(getattr(part, "text", None), str)
+                ]
+                if chunks:
+                    draft_response = "".join(chunks)
     if not draft_response.strip():
         raise ValueError("Empty agent response")
     return draft_response, scoped_session_id
@@ -366,9 +387,47 @@ async def _resolve_effective_context(
         roles=identity.roles,
         permissions=identity.permissions,
         user_access_token=identity.user_access_token or "",
-        source="chat-token",
+        source="supabase" if identity.auth_provider == "supabase" else "chat-token",
     )
     return ctx, identity
+
+
+async def _prepare_turn_safe(
+    *,
+    chat_identity: ChatIdentity | None,
+    conversation_id: str | None,
+    user_content: types.Content,
+    client_message_id: str | None,
+    request_id: str,
+    tenant_context: TrustedTenantContext,
+) -> tuple[PreparedTurn | None, ClassifiedChatError | None]:
+    if chat_identity is None:
+        return None, None
+    user_text_preview = " ".join(
+        str(p.text) for p in (user_content.parts or []) if getattr(p, "text", None)
+    ).strip()
+    try:
+        prepared = await chat_persistence_service.prepare_turn(
+            identity=chat_identity,
+            conversation_id=conversation_id,
+            user_content=user_text_preview,
+            client_message_id=client_message_id,
+            request_id=request_id,
+        )
+        return prepared, None
+    except HTTPException:
+        raise
+    except Exception as exc:
+        classified = classify_chat_error(exc)
+        logger.exception(
+            "CHAT_PREPARE_TURN_FAILED | requestId=%s | errorCode=%s | exceptionType=%s | tenantId=%s | userId=%s",
+            request_id,
+            classified.code.value,
+            classified.exception_type,
+            tenant_context.tenant_id,
+            tenant_context.user_id,
+        )
+        return None, classified
 
 
 async def _stream_agent_events(
@@ -383,23 +442,40 @@ async def _stream_agent_events(
     chat_identity: ChatIdentity | None = None,
     conversation_id: str | None = None,
     client_message_id: str | None = None,
+    request_id: str | None = None,
+    prepared: PreparedTurn | None = None,
+    pre_stream_error: ClassifiedChatError | None = None,
 ) -> AsyncGenerator[str, None]:
-    request_id = f"req_{uuid4().hex[:12]}"
+    request_id = request_id or f"req_{uuid4().hex[:12]}"
     started_at = time.perf_counter()
     user_text_preview = " ".join(
         str(p.text) for p in (user_content.parts or []) if getattr(p, "text", None)
     ).strip()
 
-    prepared: PreparedTurn | None = None
     effective_conversation_id = conversation_id
-    if chat_identity is not None:
-        prepared = await chat_persistence_service.prepare_turn(
-            identity=chat_identity,
-            conversation_id=conversation_id,
-            user_content=user_text_preview,
-            client_message_id=client_message_id,
-            request_id=request_id,
-        )
+    if prepared is None and pre_stream_error is None and chat_identity is not None:
+        try:
+            prepared = await chat_persistence_service.prepare_turn(
+                identity=chat_identity,
+                conversation_id=conversation_id,
+                user_content=user_text_preview,
+                client_message_id=client_message_id,
+                request_id=request_id,
+            )
+        except HTTPException:
+            raise
+        except Exception as exc:
+            pre_stream_error = classify_chat_error(exc)
+            logger.exception(
+                "CHAT_PREPARE_TURN_FAILED | requestId=%s | errorCode=%s | exceptionType=%s | tenantId=%s | userId=%s",
+                request_id,
+                pre_stream_error.code.value,
+                pre_stream_error.exception_type,
+                tenant_context.tenant_id,
+                tenant_context.user_id,
+            )
+
+    if prepared is not None:
         effective_conversation_id = prepared.conversation_id
         session_id = prepared.conversation_id
 
@@ -412,14 +488,6 @@ async def _stream_agent_events(
 
     a2ui_service = get_generative_ui_service()
     a2ui_enabled = a2ui_service.is_negotiated(capabilities)
-    await _set_a2ui_session_state(
-        runner,
-        scoped_user_id=scoped_user_id,
-        scoped_session_id=scoped_session_id,
-        enabled=a2ui_enabled,
-        presentation_preference=presentation_preference,
-        capabilities=capabilities,
-    )
 
     logger.info(
         "CHAT_REQUEST_RECEIVED | requestId=%s | tenantId=%s | sessionId=%s | userId=%s",
@@ -438,6 +506,44 @@ async def _stream_agent_events(
     if effective_conversation_id:
         session_payload["conversationId"] = effective_conversation_id
     yield _sse_frame("session", session_payload)
+
+    if pre_stream_error is not None:
+        yield _status_frame(request_id, ChatStatus.RECEIVED)
+        fallback_msg_id = f"msg_{uuid4().hex[:12]}"
+        fallback_blocks = build_fallback_content_blocks(pre_stream_error.user_message)
+        yield _sse_frame(
+            "error",
+            {
+                "type": "error",
+                "requestId": request_id,
+                "code": pre_stream_error.code.value,
+                "message": pre_stream_error.user_message,
+                "retryable": pre_stream_error.retryable,
+            },
+        )
+        yield _commit_final_response(
+            request_id=request_id,
+            message_id=fallback_msg_id,
+            conversation_id=effective_conversation_id,
+            content=pre_stream_error.user_message,
+            content_blocks=fallback_blocks if a2ui_enabled else None,
+            catalog_id=a2ui_service.catalog_id if a2ui_enabled else None,
+            catalog_hash=a2ui_service.catalog_hash if a2ui_enabled else None,
+            fallback_used=True,
+            error_code=pre_stream_error.code.value,
+        )
+        done_payload: dict[str, Any] = {
+            "type": "done",
+            "requestId": request_id,
+            "sessionId": scoped_session_id,
+            "userId": tenant_context.user_id,
+            "tenantId": tenant_context.tenant_id,
+            "status": ChatStatus.FAILED.value,
+        }
+        if effective_conversation_id:
+            done_payload["conversationId"] = effective_conversation_id
+        yield _sse_frame("done", done_payload)
+        return
 
     if prepared is not None and prepared.already_completed:
         stored_ui = prepared.existing_ui_payload if isinstance(prepared.existing_ui_payload, dict) else {}
@@ -491,8 +597,17 @@ async def _stream_agent_events(
     root_agent_name = getattr(
         getattr(adk_app, "root_agent", None), "name", "root_agent"
     )
+    active_root_span: Any = None
 
     try:
+        await _set_a2ui_session_state(
+            runner,
+            scoped_user_id=scoped_user_id,
+            scoped_session_id=scoped_session_id,
+            enabled=a2ui_enabled,
+            presentation_preference=presentation_preference,
+            capabilities=capabilities,
+        )
         with trace_request_context(
             trace_name="agent.chat.stream",
             request_id=request_id,
@@ -510,6 +625,7 @@ async def _stream_agent_events(
                 ),
             },
         ) as root_span:
+            active_root_span = root_span
             invocation = PresentationInvocationContext(
                 tenant_id=tenant_context.tenant_id,
                 user_id=tenant_context.user_id,
@@ -521,66 +637,78 @@ async def _stream_agent_events(
             )
             async with presentation_invocation_scope(invocation):
                 with tenant_context_scope(tenant_context):
-                    async for event in runner.run_async(
-                        user_id=scoped_user_id,
-                        session_id=scoped_session_id,
-                        new_message=user_content,
-                        run_config=run_config,
-                    ):
-                        content = getattr(event, "content", None)
-                        parts = getattr(content, "parts", None) or []
-                        text_chunks: list[str] = []
-                        has_tool_activity = False
-                        for part in parts:
-                            if getattr(part, "thought", False):
-                                continue
-                            part_text = getattr(part, "text", None)
-                            if isinstance(part_text, str) and part_text:
-                                text_chunks.append(part_text)
-                            fn_call = getattr(part, "function_call", None)
-                            fn_resp = getattr(part, "function_response", None)
-                            if fn_call is not None:
-                                has_tool_activity = True
-                                logger.info(
-                                    "AGENT_TOOL_CALL | requestId=%s | author=%s | tool=%s | args=%s",
-                                    request_id,
-                                    getattr(event, "author", "unknown"),
-                                    getattr(fn_call, "name", "unknown"),
-                                    json.dumps(
-                                        getattr(fn_call, "args", {}) or {},
-                                        ensure_ascii=False,
-                                        default=str,
-                                    )[:500],
-                                )
-                            if fn_resp is not None:
-                                has_tool_activity = True
-                                logger.info(
-                                    "AGENT_TOOL_RESPONSE | requestId=%s | author=%s | tool=%s | response=%s",
-                                    request_id,
-                                    getattr(event, "author", "unknown"),
-                                    getattr(fn_resp, "name", "unknown"),
-                                    json.dumps(
-                                        getattr(fn_resp, "response", {}) or {},
-                                        ensure_ascii=False,
-                                        default=str,
-                                    )[:700],
-                                )
-                        if has_tool_activity and last_status != ChatStatus.SEARCHING:
-                            last_status = ChatStatus.SEARCHING
-                            yield _status_frame(request_id, ChatStatus.SEARCHING)
-                        if text_chunks:
-                            draft_response = "".join(text_chunks)
-                            if last_status != ChatStatus.GENERATING:
-                                last_status = ChatStatus.GENERATING
-                                yield _status_frame(request_id, ChatStatus.GENERATING)
+                    async with asyncio.timeout(75.0):
+                        async for event in runner.run_async(
+                            user_id=scoped_user_id,
+                            session_id=scoped_session_id,
+                            new_message=user_content,
+                            run_config=run_config,
+                        ):
+                            content = getattr(event, "content", None)
+                            parts = getattr(content, "parts", None) or []
+                            text_chunks: list[str] = []
+                            has_tool_activity = False
+                            for part in parts:
+                                if getattr(part, "thought", False):
+                                    continue
+                                part_text = getattr(part, "text", None)
+                                if isinstance(part_text, str) and part_text:
+                                    text_chunks.append(part_text)
+                                fn_call = getattr(part, "function_call", None)
+                                fn_resp = getattr(part, "function_response", None)
+                                if fn_call is not None:
+                                    has_tool_activity = True
+                                    logger.info(
+                                        "AGENT_TOOL_CALL | requestId=%s | author=%s | tool=%s | args=%s",
+                                        request_id,
+                                        getattr(event, "author", "unknown"),
+                                        getattr(fn_call, "name", "unknown"),
+                                        json.dumps(
+                                            getattr(fn_call, "args", {}) or {},
+                                            ensure_ascii=False,
+                                            default=str,
+                                        )[:500],
+                                    )
+                                if fn_resp is not None:
+                                    has_tool_activity = True
+                                    logger.info(
+                                        "AGENT_TOOL_RESPONSE | requestId=%s | author=%s | tool=%s | response=%s",
+                                        request_id,
+                                        getattr(event, "author", "unknown"),
+                                        getattr(fn_resp, "name", "unknown"),
+                                        json.dumps(
+                                            getattr(fn_resp, "response", {}) or {},
+                                            ensure_ascii=False,
+                                            default=str,
+                                        )[:700],
+                                    )
+                            if has_tool_activity and last_status != ChatStatus.SEARCHING:
+                                last_status = ChatStatus.SEARCHING
+                                yield _status_frame(request_id, ChatStatus.SEARCHING)
+                            if text_chunks:
+                                draft_response = "".join(text_chunks)
+                                if last_status != ChatStatus.GENERATING:
+                                    last_status = ChatStatus.GENERATING
+                                    yield _status_frame(request_id, ChatStatus.GENERATING)
 
-                blocks, _ = await a2ui_service.assemble_response(
+                completed_session = await runner.session_service.get_session(
+                    app_name=runner.app_name,
+                    user_id=scoped_user_id,
+                    session_id=scoped_session_id,
+                )
+                session_state = getattr(completed_session, "state", {}) or {}
+                blocks, templates, _ = a2ui_service.compile_govern_and_remember(
                     draft_response,
                     enabled=a2ui_enabled,
                     tenant_id=tenant_context.tenant_id,
                     user_id=tenant_context.user_id,
                     session_id=scoped_session_id,
+                    user_message=user_text_preview,
+                    routing_targets=session_state.get("routing:last_targets") or (),
+                    task_scores=session_state.get("routing:last_task_scores") or {},
+                    capabilities=capabilities,
                     text_requested=presentation_preference == "TEXT_ONLY",
+                    already_registered=bool(session_state.get("admission:lead_registered", False)),
                 )
             markdown_text = (
                 "\n\n".join(
@@ -598,6 +726,7 @@ async def _stream_agent_events(
                     "catalogId": a2ui_service.catalog_id,
                     "catalogHash": a2ui_service.catalog_hash,
                     "contentBlocks": blocks,
+                    **({"templates": templates} if templates else {}),
                 }
                 if has_a2ui
                 else None
@@ -622,6 +751,7 @@ async def _stream_agent_events(
                 conversation_id=effective_conversation_id,
                 content=markdown_text,
                 content_blocks=blocks if has_a2ui else None,
+                templates=templates if (has_a2ui and templates) else None,
                 catalog_id=a2ui_service.catalog_id if has_a2ui else None,
                 catalog_hash=a2ui_service.catalog_hash if has_a2ui else None,
             )
@@ -640,36 +770,82 @@ async def _stream_agent_events(
             yield final_frame
     except asyncio.CancelledError:
         if prepared is not None:
-            await chat_persistence_service.cancel_assistant_message(
-                message_id=prepared.assistant_message_id,
-                partial_content=draft_response,
-            )
+            try:
+                await chat_persistence_service.cancel_assistant_message(
+                    message_id=prepared.assistant_message_id,
+                    partial_content=draft_response,
+                )
+            except Exception:
+                logger.warning(
+                    "CHAT_CANCEL_PERSIST_FAILED | requestId=%s",
+                    request_id,
+                    exc_info=True,
+                )
         raise
-    except Exception:
+    except Exception as exc:
         terminal_status = ChatStatus.FAILED
+        classified = classify_chat_error(exc)
+        set_span_error(
+            active_root_span,
+            exc,
+            status_code=classified.http_status,
+            extra={
+                "error_code": classified.code.value,
+                "exception_type": classified.exception_type,
+                "fallback_used": True,
+            },
+        )
         if prepared is not None:
-            await chat_persistence_service.fail_assistant_message(
-                message_id=prepared.assistant_message_id,
-                error_code="AI_PROCESSING_FAILED",
-                error_message=_STATUS_MESSAGES[ChatStatus.FAILED],
-            )
+            try:
+                await chat_persistence_service.fail_assistant_message(
+                    message_id=prepared.assistant_message_id,
+                    error_code=classified.code.value,
+                    error_message=classified.user_message,
+                )
+            except Exception:
+                logger.warning(
+                    "CHAT_FAIL_PERSIST_FAILED | requestId=%s | errorCode=%s",
+                    request_id,
+                    classified.code.value,
+                    exc_info=True,
+                )
         total_ms = round((time.perf_counter() - started_at) * 1000)
         logger.exception(
-            "CHAT_REQUEST_FAILED | requestId=%s | tenantId=%s | sessionId=%s | userId=%s | totalMs=%s | status=FAILED",
+            "CHAT_REQUEST_FAILED | requestId=%s | errorCode=%s | exceptionType=%s | tenantId=%s | sessionId=%s | userId=%s | totalMs=%s | status=FAILED",
             request_id,
+            classified.code.value,
+            classified.exception_type,
             tenant_context.tenant_id,
             scoped_session_id,
             tenant_context.user_id,
             total_ms,
         )
+        fallback_msg_id = (
+            prepared.assistant_message_id
+            if prepared is not None
+            else f"msg_{uuid4().hex[:12]}"
+        )
+        fallback_blocks = build_fallback_content_blocks(classified.user_message)
         yield _sse_frame(
             "error",
             {
                 "type": "error",
                 "requestId": request_id,
-                "code": "AI_PROCESSING_FAILED",
-                "message": _STATUS_MESSAGES[ChatStatus.FAILED],
+                "code": classified.code.value,
+                "message": classified.user_message,
+                "retryable": classified.retryable,
             },
+        )
+        yield _commit_final_response(
+            request_id=request_id,
+            message_id=fallback_msg_id,
+            conversation_id=effective_conversation_id,
+            content=classified.user_message,
+            content_blocks=fallback_blocks if a2ui_enabled else None,
+            catalog_id=a2ui_service.catalog_id if a2ui_enabled else None,
+            catalog_hash=a2ui_service.catalog_hash if a2ui_enabled else None,
+            fallback_used=True,
+            error_code=classified.code.value,
         )
 
     done_payload: dict[str, Any] = {
@@ -695,13 +871,40 @@ async def get_a2ui_catalog_manifest(
     return get_generative_ui_service().manifest
 
 
+@router.get("/a2ui/templates/{template_id}")
+async def get_a2ui_template(
+    template_id: str,
+    raw_request: Request,
+    tenant_context: Annotated[
+        TrustedTenantContext, Depends(resolve_direct_agent_context)
+    ],
+    version: str | None = None,
+) -> dict[str, Any]:
+    """Deterministic, zero-LLM endpoint to recover or refresh a registered A2UI template."""
+    effective_ctx, _ = await _resolve_effective_context(raw_request, tenant_context)
+    from app.generative_ui.template_registry import template_registry
+
+    tpl = template_registry.get(template_id, version)
+    if tpl is None:
+        raise HTTPException(status_code=404, detail="A2UI template not found")
+    if tpl.auth_policy == "authenticated" and not effective_ctx.user_access_token.strip():
+        raise HTTPException(status_code=401, detail="Authentication required for template")
+    bundle = template_registry.resolve_bundle(template_id, version=version)
+    if bundle is None:
+        raise HTTPException(status_code=404, detail="A2UI template not available")
+    return bundle.model_dump(by_alias=True)
+
+
 @router.post("/chat", response_model=A2uiChatResponse, response_model_by_alias=True)
 async def chat_non_streaming(
     request: A2uiChatRequest,
+    raw_request: Request,
     tenant_context: Annotated[
         TrustedTenantContext, Depends(resolve_direct_agent_context)
     ],
 ) -> A2uiChatResponse:
+    effective_ctx, _ = await _resolve_effective_context(raw_request, tenant_context)
+    tenant_context = effective_ctx
     service = get_generative_ui_service()
     enabled = service.is_negotiated(request.capabilities)
     session_id = (request.session_id or "").strip() or str(uuid4())
@@ -716,6 +919,7 @@ async def chat_non_streaming(
         input_data={"message": request.message, "a2ui_enabled": enabled},
     ) as root_span:
         scoped_user_id, scoped_session_id = _scoped_ids(tenant_context, session_id)
+        manifest = service.manifest
         invocation = PresentationInvocationContext(
             tenant_id=tenant_context.tenant_id,
             user_id=tenant_context.user_id,
@@ -725,73 +929,111 @@ async def chat_non_streaming(
             capabilities=request.capabilities,
             preference=request.presentation_preference,
         )
-        async with presentation_invocation_scope(invocation):
-            raw, scoped_session_id = await _run_agent_once(
-                runner=get_agent_runner(),
-                tenant_context=tenant_context,
-                session_id=session_id,
-                user_content=_build_user_content(request.message, []),
-                a2ui_enabled=enabled,
-                presentation_preference=request.presentation_preference,
-                capabilities=request.capabilities,
-            )
-            completed_session = await get_agent_runner().session_service.get_session(
-                app_name=get_agent_runner().app_name,
-                user_id=scoped_user_id,
-                session_id=scoped_session_id,
-            )
-            blocks, fallback = await service.assemble_response(
-                raw,
-                enabled=enabled,
-                tenant_id=tenant_context.tenant_id,
-                user_id=tenant_context.user_id,
-                session_id=scoped_session_id,
-                text_requested=request.presentation_preference == "TEXT_ONLY",
-            )
-        surfaces = [
-            message["createSurface"]["surfaceId"]
-            for block in blocks
-            if block["type"] == "a2ui"
-            for message in block["messages"]
-            if "createSurface" in message
-        ]
-        if completed_session:
-            await get_agent_runner().session_service.append_event(
-                completed_session,
-                Event(
-                    author="presentation_policy",
-                    actions=EventActions(
-                        state_delta={
-                            "a2ui:presentation_mode": "GENERATIVE_UI"
-                            if surfaces
-                            else "TEXT",
-                            "a2ui:surface_ids": surfaces,
-                            "a2ui:template_id": None,
-                            "a2ui:fallback_used": fallback,
-                        }
-                    ),
-                ),
-            )
-        manifest = service.manifest
-        response = A2uiChatResponse(
-            messageId=f"msg_{uuid4().hex}",
-            conversationId=request.conversation_id or session_id,
-            sessionId=scoped_session_id,
-            requestId=request_id,
-            catalogId=manifest.catalog_id if enabled else None,
-            catalogHash=manifest.catalog_hash if enabled else None,
-            content=[
-                MarkdownContentBlock.model_validate(block)
-                if block["type"] == "markdown"
-                else A2uiContentBlock.model_validate(block)
+        try:
+            async with presentation_invocation_scope(invocation):
+                raw, scoped_session_id = await _run_agent_once(
+                    runner=get_agent_runner(),
+                    tenant_context=tenant_context,
+                    session_id=session_id,
+                    user_content=_build_user_content(request.message, []),
+                    a2ui_enabled=enabled,
+                    presentation_preference=request.presentation_preference,
+                    capabilities=request.capabilities,
+                )
+                completed_session = await get_agent_runner().session_service.get_session(
+                    app_name=get_agent_runner().app_name,
+                    user_id=scoped_user_id,
+                    session_id=scoped_session_id,
+                )
+                session_state = getattr(completed_session, "state", {}) or {}
+                blocks, templates, fallback = service.compile_govern_and_remember(
+                    raw,
+                    enabled=enabled,
+                    tenant_id=tenant_context.tenant_id,
+                    user_id=tenant_context.user_id,
+                    session_id=scoped_session_id,
+                    user_message=request.message,
+                    routing_targets=session_state.get("routing:last_targets") or (),
+                    task_scores=session_state.get("routing:last_task_scores") or {},
+                    capabilities=request.capabilities,
+                    text_requested=request.presentation_preference == "TEXT_ONLY",
+                    already_registered=bool(session_state.get("admission:lead_registered", False)),
+                )
+            surfaces = [
+                message["createSurface"]["surfaceId"]
                 for block in blocks
-            ],
-            fallbackUsed=fallback,
-        )
-        set_span_output(
-            root_span, {"fallback_used": fallback, "block_count": len(blocks)}
-        )
-        return response
+                if block["type"] == "a2ui"
+                for message in block["messages"]
+                if "createSurface" in message
+            ]
+            if completed_session:
+                await get_agent_runner().session_service.append_event(
+                    completed_session,
+                    Event(
+                        author="presentation_policy",
+                        actions=EventActions(
+                            state_delta={
+                                "a2ui:presentation_mode": "GENERATIVE_UI"
+                                if surfaces
+                                else "TEXT",
+                                "a2ui:surface_ids": surfaces,
+                                "a2ui:template_id": None,
+                                "a2ui:fallback_used": fallback,
+                            }
+                        ),
+                    ),
+                )
+            response = A2uiChatResponse(
+                messageId=f"msg_{uuid4().hex}",
+                conversationId=request.conversation_id or session_id,
+                sessionId=scoped_session_id,
+                requestId=request_id,
+                catalogId=manifest.catalog_id if enabled else None,
+                catalogHash=manifest.catalog_hash if enabled else None,
+                content=[
+                    MarkdownContentBlock.model_validate(block)
+                    if block["type"] == "markdown"
+                    else A2uiContentBlock.model_validate(block)
+                    for block in blocks
+                ],
+                fallbackUsed=fallback,
+                templates=templates or None,
+            )
+            set_span_output(
+                root_span, {"fallback_used": fallback, "block_count": len(blocks)}
+            )
+            return response
+        except HTTPException:
+            raise
+        except Exception as exc:
+            classified = classify_chat_error(exc)
+            set_span_error(
+                root_span,
+                exc,
+                status_code=classified.http_status,
+                extra={
+                    "error_code": classified.code.value,
+                    "exception_type": classified.exception_type,
+                    "fallback_used": True,
+                },
+            )
+            logger.exception(
+                "CHAT_NON_STREAM_FAILED | requestId=%s | errorCode=%s | exceptionType=%s | tenantId=%s | sessionId=%s | userId=%s",
+                request_id,
+                classified.code.value,
+                classified.exception_type,
+                tenant_context.tenant_id,
+                scoped_session_id,
+                tenant_context.user_id,
+            )
+            return build_fallback_chat_response(
+                classified=classified,
+                conversation_id=request.conversation_id or session_id,
+                session_id=scoped_session_id,
+                request_id=request_id,
+                catalog_id=manifest.catalog_id if enabled else None,
+                catalog_hash=manifest.catalog_hash if enabled else None,
+            )
 
 
 @router.post("/actions", response_model=A2uiChatResponse, response_model_by_alias=True)
@@ -826,14 +1068,62 @@ async def handle_a2ui_action(
             definition = action_registry.require([request.action.name])[0]
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if definition.kind == "UI_LOCAL":
+            from app.generative_ui.template_registry import template_registry
+
+            bundle = template_registry.resolve_bundle(
+                definition.template_id or "",
+                version=definition.template_version,
+                prefill=request.action.context.get("prefill")
+                if isinstance(request.action.context.get("prefill"), dict)
+                else None,
+                capabilities=request.capabilities,
+            )
+            if bundle is None:
+                raise HTTPException(status_code=404, detail="Template not available for client")
+            manifest = service.manifest
+            set_span_output(root_span, {"execution": "ui_local_template_resolve", "llm_calls": 0})
+            return A2uiChatResponse(
+                messageId=f"msg_{uuid4().hex}",
+                conversationId=request.conversation_id or request.session_id,
+                sessionId=scoped_session_id,
+                requestId=request_id,
+                catalogId=manifest.catalog_id,
+                catalogHash=manifest.catalog_hash,
+                content=[],
+                templates={f"{bundle.template_id}@{bundle.version}": bundle.model_dump(by_alias=True)},
+                fallbackUsed=False,
+            )
         if definition.kind == "BUSINESS_ACTION":
             with tenant_context_scope(effective_ctx):
                 try:
-                    result = await service.execute_business_action(request.action)
+                    result = await service.execute_business_action(
+                        request.action,
+                        event_id=request.event_id,
+                    )
                 except HTTPException as exc:
                     logger.warning("A2UI_ACTION_REJECTED | requestId=%s | stage=business | status=%s | reason=%s",
                                    request_id, exc.status_code, scrub_sensitive_data(exc.detail))
                     raise
+            if result.get("completed"):
+                try:
+                    scoped_user_id, _ = _scoped_ids(effective_ctx, request.session_id)
+                    runner = get_agent_runner()
+                    session = await runner.session_service.get_session(
+                        app_name=runner.app_name,
+                        user_id=scoped_user_id,
+                        session_id=scoped_session_id,
+                    )
+                    if session is not None:
+                        await runner.session_service.append_event(
+                            session,
+                            Event(
+                                author="business_action",
+                                actions=EventActions(state_delta={"admission:lead_registered": True}),
+                            ),
+                        )
+                except Exception:
+                    logger.debug("Could not mark admission:lead_registered in session state", exc_info=True)
             manifest = service.manifest
             set_span_output(root_span, {"execution": "direct_business_action", "surface_required": False})
             return A2uiChatResponse(
@@ -874,23 +1164,66 @@ async def handle_a2ui_action(
                 a2ui_enabled=True,
                 capabilities=request.capabilities,
             )
-            async with presentation_invocation_scope(invocation):
-                raw, _ = await _run_agent_once(
-                    runner=get_agent_runner(),
-                    tenant_context=effective_ctx,
-                    session_id=scoped_session_id,
-                    user_content=_build_user_content(structured_message, []),
-                    a2ui_enabled=True,
-                    capabilities=request.capabilities,
-                )
-                blocks, fallback = await service.assemble_response(
-                    raw,
-                    enabled=True,
-                    tenant_id=effective_ctx.tenant_id,
-                    user_id=effective_ctx.user_id,
-                    session_id=scoped_session_id,
-                )
             manifest = service.manifest
+            try:
+                async with presentation_invocation_scope(invocation):
+                    raw, _ = await _run_agent_once(
+                        runner=get_agent_runner(),
+                        tenant_context=effective_ctx,
+                        session_id=scoped_session_id,
+                        user_content=_build_user_content(structured_message, []),
+                        a2ui_enabled=True,
+                        capabilities=request.capabilities,
+                    )
+                    completed_session = await get_agent_runner().session_service.get_session(
+                        app_name=get_agent_runner().app_name,
+                        user_id=f"{effective_ctx.tenant_id}:{effective_ctx.user_id}",
+                        session_id=scoped_session_id,
+                    )
+                    session_state = getattr(completed_session, "state", {}) or {}
+                    blocks, templates, fallback = service.compile_govern_and_remember(
+                        raw,
+                        enabled=True,
+                        tenant_id=effective_ctx.tenant_id,
+                        user_id=effective_ctx.user_id,
+                        session_id=scoped_session_id,
+                        user_message=structured_message,
+                        routing_targets=session_state.get("routing:last_targets") or (),
+                        task_scores=session_state.get("routing:last_task_scores") or {},
+                        capabilities=request.capabilities,
+                        already_registered=bool(session_state.get("admission:lead_registered", False)),
+                    )
+            except HTTPException:
+                raise
+            except Exception as exc:
+                classified = classify_chat_error(exc)
+                set_span_error(
+                    root_span,
+                    exc,
+                    status_code=classified.http_status,
+                    extra={
+                        "error_code": classified.code.value,
+                        "exception_type": classified.exception_type,
+                        "fallback_used": True,
+                    },
+                )
+                logger.exception(
+                    "A2UI_ACTION_FAILED | requestId=%s | errorCode=%s | exceptionType=%s | tenantId=%s | sessionId=%s | userId=%s",
+                    request_id,
+                    classified.code.value,
+                    classified.exception_type,
+                    effective_ctx.tenant_id,
+                    scoped_session_id,
+                    effective_ctx.user_id,
+                )
+                return build_fallback_chat_response(
+                    classified=classified,
+                    conversation_id=request.conversation_id or request.session_id,
+                    session_id=scoped_session_id,
+                    request_id=request_id,
+                    catalog_id=manifest.catalog_id,
+                    catalog_hash=manifest.catalog_hash,
+                )
             response = A2uiChatResponse(
                 messageId=f"msg_{uuid4().hex}",
                 conversationId=request.conversation_id or request.session_id,
@@ -905,6 +1238,7 @@ async def handle_a2ui_action(
                     for block in blocks
                 ],
                 fallbackUsed=fallback,
+                templates=templates or None,
             )
             service.surfaces.commit(
                 record, request.event_id, response.model_dump(by_alias=True)
@@ -933,6 +1267,15 @@ async def stream_agent_chat(
     ]
     user_content = _build_user_content(request.message, resolved_attachments)
     runner = get_agent_runner()
+    request_id = f"req_{uuid4().hex[:12]}"
+    prepared, pre_stream_error = await _prepare_turn_safe(
+        chat_identity=chat_identity,
+        conversation_id=request.conversation_id,
+        user_content=user_content,
+        client_message_id=request.client_message_id,
+        request_id=request_id,
+        tenant_context=effective_ctx,
+    )
 
     return StreamingResponse(
         _stream_agent_events(
@@ -946,6 +1289,9 @@ async def stream_agent_chat(
             chat_identity=chat_identity,
             conversation_id=request.conversation_id,
             client_message_id=request.client_message_id,
+            request_id=request_id,
+            prepared=prepared,
+            pre_stream_error=pre_stream_error,
         ),
         media_type="text/event-stream",
         headers=_SSE_HEADERS,
@@ -993,6 +1339,16 @@ async def stream_agent_chat_with_upload(
             detail="Invalid A2UI capabilities payload",
         ) from exc
 
+    request_id = f"req_{uuid4().hex[:12]}"
+    prepared, pre_stream_error = await _prepare_turn_safe(
+        chat_identity=chat_identity,
+        conversation_id=conversation_id,
+        user_content=user_content,
+        client_message_id=client_message_id,
+        request_id=request_id,
+        tenant_context=effective_ctx,
+    )
+
     return StreamingResponse(
         _stream_agent_events(
             runner=runner,
@@ -1005,6 +1361,9 @@ async def stream_agent_chat_with_upload(
             chat_identity=chat_identity,
             conversation_id=conversation_id,
             client_message_id=client_message_id,
+            request_id=request_id,
+            prepared=prepared,
+            pre_stream_error=pre_stream_error,
         ),
         media_type="text/event-stream",
         headers=_SSE_HEADERS,

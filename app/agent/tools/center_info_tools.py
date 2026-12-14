@@ -1,5 +1,7 @@
 """Các công cụ tra cứu thông tin trung tâm cho Center Info Agent và Chatchit Agent."""
 
+from datetime import date
+from app.agent.tools.catalog_contracts import optional_caller_records, public_staff_projection
 import asyncio
 import re
 from typing import Any
@@ -184,25 +186,17 @@ async def search_coach_information(query: str) -> dict[str, Any]:
     Args:
         query: Tên huấn luyện viên hoặc câu hỏi về đội ngũ giảng dạy.
     """
-    try:
-        raw_people, raw_positions, raw_assignments = await asyncio.gather(
-            list_resource("/persons"),
-            list_resource("/positions"),
-            list_resource("/course-staff-assignments"),
-        )
-        people = filter_by_query(raw_people, query)
-        positions = filter_by_query(raw_positions, query)
-        assignments = filter_by_query(raw_assignments, query)
-        return tool_result(
-            query,
-            {
-                "persons": people,
-                "positions": positions,
-                "courseStaffAssignments": assignments,
-            },
-        )
-    except JavaCatalogError as exc:
-        return tool_error(query, exc)
+    staff, graph = await asyncio.gather(
+        optional_caller_records("/course-staff-assignments", {"effectiveOn": date.today().isoformat()}, reader=list_resource),
+        retrieve_scope_knowledge(query, TOOL_SCOPE_MAP["search_coach_information"]),
+    )
+    assignments = public_staff_projection(staff["records"])
+    assignments = filter_by_query(assignments, query)
+    return tool_result(query, {
+        "persons": [row["staffPerson"] for row in assignments],
+        "positions": [], "courseStaffAssignments": assignments,
+        "staffSourceStatus": staff["status"], "graphKnowledge": graph,
+    }, "Thông tin HLV từ knowledge và phân công trong phạm vi caller; không đọc danh bạ toàn bộ học viên.")
 
 
 async def search_center_facilities(query: str) -> dict[str, Any]:

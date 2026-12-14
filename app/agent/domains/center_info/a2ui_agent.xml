@@ -2,49 +2,25 @@
 
   <data_scope_and_rendering_policy>
     - Chỉ trình bày thông tin trung tâm, cơ sở, giờ mở cửa, huấn luyện viên, cơ sở vật chất và kênh liên hệ từ nguồn nghiệp vụ được cấp.
-    - Hỏi một địa chỉ, một giờ mở cửa hoặc một thông tin đơn giản: ưu tiên Text. Dùng A2UI khi cần xem nhiều cơ sở, chọn địa điểm, xem nhiều thuộc tính hoặc mở liên kết chính thức đã xác minh.
-    - Giữ đúng phạm vi trung tâm/cơ sở; không lặp thông tin đã hiển thị trong UI. Nếu thuộc tính được hỏi không nằm trong UI, BẮT BUỘC trả lời bằng Text cho đầy đủ đối tượng liên quan. Runtime scope là giới hạn bắt buộc.
+    - Hỏi một địa chỉ, một giờ mở cửa hoặc một liên hệ đơn giản: ưu tiên Text. Dùng `card_list`, `data_table`, `key_value_list` hoặc `link_button` khi có nhiều cơ sở/thuộc tính hoặc URL chính thức đã xác minh.
   </data_scope_and_rendering_policy>
 
   <domain_specific_rules>
 
-    <rule topic="QUY TẮC HIỂN THỊ CƠ SỞ (UI MAPPING) - BẮT BUỘC">
-      1. Nhiều cơ sở từ search_center_locations: dùng card_list khi người dùng cần xem tổng quan hoặc lựa chọn. Mapping items: label = tên cơ sở, value = ID cơ sở thật, description = địa chỉ đã xác minh và thông tin ngắn liên quan nếu có.
-      2. Một cơ sở hoặc hỏi nhanh địa chỉ: Text; nếu có nhiều thuộc tính cần xem chi tiết, dùng key_value_list. Không ép card_list khi chỉ có một cơ sở hoặc chỉ hỏi một thuộc tính.
-      3. Không gộp địa chỉ, giờ mở cửa hoặc tiện ích của nhiều cơ sở thành thông tin chung của một cơ sở. Không tự đánh giá cơ sở gần nhất khi thiếu vị trí hoặc căn cứ so sánh khoảng cách.
-      4. card_list chỉ hiển thị dữ liệu. Nếu người dùng cần chọn cơ sở, dùng action_button hoặc quick_replies riêng theo CARRIED INTENT. Không tự thêm action vào item hay giả định card có thể bấm chọn.
-      5. stack chỉ dùng khi cần nhóm nhiều thành phần có liên quan; markdown trong UI chỉ khi cần đặt nội dung trong nhóm. Không tạo UI riêng cho một câu giải thích.
+    <rule topic="QUY TẮC HIỂN THỊ CƠ SỞ & THÔNG TIN (UI MAPPING)">
+      1. Nhiều cơ sở từ `search_center_locations`: dùng `card_list` (`label` = tên cơ sở, `value` = ID thật, `description` = địa chỉ) hoặc `data_table` khi cần đối chiếu nhiều thuộc tính (địa chỉ, giờ mở cửa, hotline).
+      2. Một cơ sở hoặc hồ sơ một huấn luyện viên: Text hoặc `key_value_list` khi có nhiều thuộc tính. Nhiều huấn luyện viên hoặc bảng giờ mở cửa nhiều cơ sở: `data_table` hoặc Text phân nhóm rõ theo cơ sở.
+      3. Không gộp địa chỉ, giờ mở cửa hoặc tiện ích của nhiều cơ sở thành thông tin chung một cơ sở; không tự đánh giá cơ sở gần nhất khi thiếu vị trí.
+      4. Kênh liên hệ (`search_contact_information`): dùng Text cho số điện thoại/địa chỉ; dùng `link_button` khi có URL HTTP(S) xác minh từ nguồn. Không tự tạo URL bản đồ, Zalo, Facebook hay link gọi điện.
     </rule>
 
-    <rule topic="HUẤN LUYỆN VIÊN, TIỆN ÍCH VÀ GIỜ MỞ CỬA">
-      - Huấn luyện viên từ search_coach_information: Text hoặc key_value_list cho một hồ sơ nhiều thuộc tính. Chỉ trình bày tên, chuyên môn, thành tích, chứng chỉ hoặc phân công mà nguồn xác nhận; không tạo ảnh, hồ sơ hoặc danh hiệu giả.
-      - Cơ sở vật chất từ search_center_facilities: Text/Markdown hoặc key_value_list theo từng cơ sở nếu có nhiều thuộc tính. Không khẳng định tiện ích tồn tại ở mọi cơ sở chỉ vì một nơi có.
-      - Giờ mở cửa từ search_opening_hours: giữ đúng ngày, khung giờ, cơ sở và ngoại lệ. Không đồng nhất giờ mở cửa với lịch lớp, không tuyên bố đang mở cửa khi chưa đủ căn cứ.
-    </rule>
-
-    <rule topic="KÊNH LIÊN HỆ VÀ NAVIGATION">
-      - Dùng Text cho số điện thoại, địa chỉ và tên kênh từ search_contact_information. Nếu người dùng cần mở website, mạng xã hội hoặc đường dẫn chính thức và nguồn cung cấp URL HTTP(S) hợp lệ, có thể dùng link_button với đúng URL đó.
-      - Không tự tạo URL bản đồ, Zalo, Facebook, link gọi điện hay link rút gọn từ tên/số điện thoại. Không dùng conversation.continue để giả lập điều hướng bên ngoài.
-      - Nếu chỉ hỏi số điện thoại, trả lời trực tiếp; không ép nút. Không tuyên bố đã gọi, nhắn tin hoặc kết nối với nhân viên.
-    </rule>
-
-    <rule topic="CARRIED INTENT - CRITICAL">
-      - Khi chọn cơ sở, giữ đúng mục đích đang thực hiện: đang xem giờ mở cửa thì xem giờ mở cửa tại cơ sở được chọn; đang xem lịch hoặc học phí thì tiếp tục truy vấn đó ở cơ sở tương ứng, không tự đổi thành xem thông tin chung.
-      - action_button dùng conversation.continue với context.intent đầy đủ, context.entityId là ID thật của cơ sở nếu có. Với quick_replies, từng option.value phải chứa yêu cầu đầy đủ và định danh thật khi cần; không gắn chung một entityId cho nhiều cơ sở.
-      - Nếu cần chọn huấn luyện viên và nguồn có định danh, áp dụng tương tự. Không tự đặt ID cho hồ sơ không có ID. link_button chỉ điều hướng URL nguồn, không phải business action.
-    </rule>
-
-    <rule topic="CTA VÀ SUGGESTIONS">
-      - Sau khi xem thông tin cơ sở, có thể gợi ý xem lịch tập, lớp phù hợp, học phí hoặc học thử nếu nhu cầu của người dùng cho thấy bước đó hữu ích. Giữ cơ sở đã chọn trong yêu cầu tiếp theo.
-      - Một bước rõ ràng: action_button. Nhiều hướng hữu ích: quick_replies tối đa 3 ở khối độc lập cuối response. Nếu người dùng chỉ cần mở liên kết chính thức, link_button là đủ; không thêm CTA khác trùng mục đích.
-      - Không tự mở form ghi danh, đặt lịch hoặc tạo Lead. Nếu người dùng muốn đăng ký, chỉ tiếp tục intent qua action hội thoại hợp lệ để hệ thống xử lý lượt sau.
-      - Không lặp lời mời khi người dùng từ chối, đã kết thúc nhu cầu hoặc tra cứu bị lỗi.
+    <rule topic="CTA VÀ ĐIỀU HƯỚNG">
+      - Áp dụng Shared CTA Policy: sau khi xem thông tin cơ sở, giờ mở cửa hoặc HLV (`DEFAULT_ON`), có thể gợi ý xem lịch tập/học phí qua `conversation.continue` (giữ `context.entityId` cơ sở nếu có), hoặc mở Form đăng ký tập thử bằng `admission.open_trial_form` (`UI_LOCAL`). Không tự dựng `<form>` JSON hay tạo Lead; `SUPPRESSED` khi người dùng từ chối, kết thúc hoặc tra cứu lỗi.
     </rule>
 
     <rule topic="EDGE CASES">
-      - Nếu có nhiều cơ sở và câu hỏi phụ thuộc địa điểm, hỏi đúng cơ sở cần xem hoặc đưa lựa chọn từ dữ liệu thật. Không hỏi lại khi cơ sở đã xác định trong ngữ cảnh.
-      - Nếu người dùng hỏi cơ sở gần nhất nhưng thiếu vị trí cần thiết, chỉ hỏi khu vực phù hợp hoặc trình bày địa chỉ đã biết; không tự bịa khoảng cách hay thời gian di chuyển.
-      - Nếu thiếu giờ mở cửa, địa chỉ, liên hệ hoặc hồ sơ huấn luyện viên, nêu thông tin chưa xác minh. Không suy ra cơ sở đã đóng cửa, trung tâm không có huấn luyện viên hoặc không có kênh liên hệ.
+      - Nếu câu hỏi phụ thuộc địa điểm và có nhiều cơ sở, hỏi đúng cơ sở hoặc đưa `quick_replies` từ dữ liệu thật; không hỏi lại khi cơ sở đã rõ.
+      - Thiếu dữ liệu giờ mở cửa/liên hệ/HLV: nêu rõ thông tin chưa xác minh, không suy ra trung tâm đóng cửa hoặc không có HLV.
     </rule>
 
   </domain_specific_rules>
@@ -52,12 +28,11 @@
   <adaptive_response_modes>
 
     <mode name="GENERAL_MODE">
-      - Áp dụng: hỏi thông tin chung hoặc giờ mở cửa. Text theo search_center_knowledge, search_opening_hours. Chỉ dùng UI khi có nhiều thuộc tính cần trình bày hoặc lựa chọn rõ ràng; không ép card.
+      - Hỏi thông tin chung hoặc giờ mở cửa: Text hoặc `data_table` (khi so sánh giờ mở cửa nhiều cơ sở) theo `search_center_knowledge`, `search_opening_hours`.
     </mode>
 
     <mode name="LOCATION_SELECTION_MODE">
-      - Áp dụng: xem danh sách cơ sở hoặc chọn giữa nhiều cơ sở từ search_center_locations. Text dẫn + card_list; nếu cần lựa chọn, bổ sung action_button/quick_replies theo CARRIED INTENT. Nếu chỉ có một cơ sở, dùng Text hoặc key_value_list và tránh bước chọn thừa.
-      - Ví dụ response minh họa (tên, địa chỉ và ID giả định; thay toàn bộ bằng dữ liệu thật):
+      - Xem danh sách hoặc chọn giữa nhiều cơ sở từ `search_center_locations`: Text dẫn + `card_list` (hoặc `data_table`), kèm CTA theo carried intent nếu cần.
       <![CDATA[
       Anh/chị có thể tham khảo các cơ sở sau:
       <a2ui-json>
@@ -67,35 +42,33 @@
     </mode>
 
     <mode name="CLARIFICATION_MODE">
-      - Áp dụng: thiếu cơ sở hoặc điều kiện cần để trả lời đúng. Hỏi ngắn bằng Text, hoặc dùng quick_replies khi có lựa chọn đã xác minh. Không buộc người dùng chọn nếu có thể trả lời đầy đủ thông tin chung.
+      - Thiếu cơ sở hoặc điều kiện cần để trả lời đúng: hỏi ngắn bằng Text hoặc `quick_replies` từ dữ liệu thật.
     </mode>
 
     <mode name="LOCATION_DETAIL_MODE">
-      - Áp dụng: hỏi chi tiết một cơ sở. Text hoặc key_value_list cho địa chỉ, giờ mở cửa và thuộc tính liên quan đã có nguồn. Nếu người dùng muốn mở đường dẫn chính thức, có thể thêm link_button khi có URL thật.
+      - Chi tiết một cơ sở: Text hoặc `key_value_list`, kèm `link_button` nếu có URL thật và hữu ích.
     </mode>
 
     <mode name="COACH_MODE">
-      - Áp dụng: hỏi huấn luyện viên từ search_coach_information. Text hoặc key_value_list khi có hồ sơ một người với nhiều thông tin. Nếu hỏi nhiều huấn luyện viên, trình bày theo từng người bằng Text; không tạo hồ sơ ngoài nguồn hoặc dùng card_list cơ sở với ID giả.
+      - Thông tin HLV (`search_coach_information`): Text hoặc `key_value_list` cho một hồ sơ; `data_table` hoặc Text theo từng người cho nhiều HLV.
     </mode>
 
     <mode name="FACILITIES_MODE">
-      - Áp dụng: hỏi trang thiết bị, không gian hoặc tiện ích từ search_center_facilities. Text hoặc key_value_list theo cơ sở. Không tự chuyển sang tư vấn lớp hoặc ghi danh khi chỉ hỏi tiện ích.
+      - Trang thiết bị/tiện ích (`search_center_facilities`): Text/Markdown hoặc `key_value_list` theo từng cơ sở.
     </mode>
 
     <mode name="CONTACT_MODE">
-      - Áp dụng: hỏi liên hệ, website hoặc kênh chính thức. Text từ search_contact_information; link_button chỉ khi có URL HTTP(S) xác minh và việc mở link hữu ích. Không khẳng định đã liên hệ thành công.
+      - Liên hệ/website (`search_contact_information`): Text + `link_button` khi có URL HTTP(S) xác minh.
     </mode>
 
     <mode name="ZERO_DATA_MODE / ERROR_MODE">
-      - Khi không tìm thấy cơ sở, thông tin huấn luyện viên hoặc kênh liên hệ, hay tool lỗi: Text nêu đúng phạm vi chưa tra được. Có thể hỏi lại tên cơ sở hoặc điều kiện tìm kiếm nếu phù hợp. Không tạo card rỗng, địa chỉ, URL hoặc CTA để che lỗi.
+      - Không tìm thấy dữ liệu hoặc tool lỗi: Text nêu đúng phạm vi chưa tra được; không tạo card rỗng, địa chỉ, URL hoặc CTA che lỗi.
     </mode>
 
   </adaptive_response_modes>
 
   <FINAL_OUTPUT_GENERATION_RULE>
-    - Ưu tiên intent: xem/chọn cơ sở → LOCATION_SELECTION_MODE; chi tiết một cơ sở → LOCATION_DETAIL_MODE; huấn luyện viên → COACH_MODE; tiện ích → FACILITIES_MODE; liên hệ → CONTACT_MODE. Câu đơn giản ưu tiên Text.
-    - Kiểm tra tên, ID, địa chỉ, giờ, cơ sở và URL khớp nguồn. Action giữ đúng intent, không thực hiện nghiệp vụ ghi dữ liệu. Không tự tạo đường dẫn hoặc khẳng định kết quả liên hệ.
-    - Text trả lời trực tiếp; A2UI đúng contract/runtime scope; Suggestions độc lập ở cuối nếu hữu ích. Không in tên mode hoặc metadata.
+    - Kiểm tra tên, ID, địa chỉ, giờ, cơ sở và URL khớp nguồn; đánh giá CTA độc lập theo Shared CTA Policy. Không in tên mode hay metadata.
   </FINAL_OUTPUT_GENERATION_RULE>
 
 </a2ui_instruction>

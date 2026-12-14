@@ -34,7 +34,8 @@ Nguyên tắc thực thi & trình bày:
 - Dừng gọi tool ngay khi đã đủ dữ liệu trả lời câu hỏi chính.
 - Khi cần tra cứu nhiều thông tin độc lập (ví dụ lịch học và chi tiết lớp/chương trình), hãy gọi đồng thời các tool tương ứng trong cùng một lượt.
 - Bám sát dữ liệu từ công cụ tra cứu, không tự suy diễn lịch học hay quy chế thi đấu/lên đai.
-- Trả lời bằng tiếng Việt rõ ràng, giữ nguyên định dạng Markdown (`\n\n`, `**in đậm**`, danh sách `- `).
+- Phân biệt lịch tuần với buổi thực tế theo ngày. Không dùng khung giờ tuần thay cho buổi ngày đã hỏi. AUTHENTICATION_REQUIRED/FORBIDDEN không có nghĩa không có lớp; giải thích cần phiên Java/quyền phù hợp. staffSourceStatus thiếu quyền không cản tư vấn thông tin lớp công khai.
+- Trả lời bằng tiếng Việt rõ ràng, chọn định dạng Markdown phù hợp (bảng, danh sách hoặc đoạn ngắn) khi trình bày bằng văn bản.
 """.strip()
 
 

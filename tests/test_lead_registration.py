@@ -5,7 +5,7 @@ from app.agent.tools import lead_registration_tools as tools
 from app.core.tenant_context import TrustedTenantContext
 
 
-@pytest.mark.asyncio
+@pytest.mark.anyio
 async def test_write_uses_caller_and_service_credentials_and_minimal_receipt():
     requests = []
     def handler(request):
@@ -21,7 +21,7 @@ async def test_write_uses_caller_and_service_credentials_and_minimal_receipt():
     assert requests[0].url.path == '/api/v1/leads/tbot'
 
 
-@pytest.mark.asyncio
+@pytest.mark.anyio
 async def test_authorization_failure_never_retries_with_service_account():
     requests = []
     def handler(request):
@@ -35,14 +35,14 @@ async def test_authorization_failure_never_retries_with_service_account():
     assert len(requests) == 1
 
 
-@pytest.mark.asyncio
+@pytest.mark.anyio
 async def test_confirmation_and_authenticated_context_are_required(monkeypatch):
     monkeypatch.setattr(tools, 'get_current_tenant_context', lambda: None)
     assert (await tools.register_lead('A', '0901234567', '2015-01-01'))['status'] == 'CONFIRMATION_REQUIRED'
     assert (await tools.register_lead('A', '0901234567', '2015-01-01', confirmed=True))['status'] == 'AUTHENTICATION_REQUIRED'
 
 
-@pytest.mark.asyncio
+@pytest.mark.anyio
 async def test_tool_preserves_advertising_attribution_and_has_no_conversation_input(monkeypatch):
     captured = {}
     ctx = TrustedTenantContext(tenant_id='tenant', user_id='user', user_access_token='caller')
@@ -68,7 +68,7 @@ async def test_tool_preserves_advertising_attribution_and_has_no_conversation_in
     assert (await tools.register_lead('A', '0901234567', '2015-01-01', acquisition_source='TBOT', confirmed=True))['status'] == 'INVALID_INPUT'
 
 
-@pytest.mark.asyncio
+@pytest.mark.anyio
 @pytest.mark.parametrize('status,message', [(422, 'Ngày sinh không hợp lệ'), (403, 'Không thuộc trung tâm')])
 async def test_java_business_error_is_preserved(status, message):
     transport = httpx.MockTransport(lambda request: httpx.Response(status, json={'message': message, 'code': 'BUSINESS_ERROR'}))
@@ -80,7 +80,7 @@ async def test_java_business_error_is_preserved(status, message):
         assert exc.value.code == 'BUSINESS_ERROR'
 
 
-@pytest.mark.asyncio
+@pytest.mark.anyio
 async def test_network_failure_has_no_success_receipt():
     def handler(request):
         raise httpx.ConnectError('private host', request=request)
@@ -89,3 +89,15 @@ async def test_network_failure_has_no_success_receipt():
             await JavaLeadClient('https://java.test', 2, 'caller', 'tenant', 'service', http).create({})
         assert exc.value.status_code is None
         assert 'private host' not in exc.value.message
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+@pytest.mark.anyio
+async def test_google_identity_cannot_be_used_as_java_caller(monkeypatch):
+    ctx = TrustedTenantContext(tenant_id='tenant', user_id='google-user', source='supabase', user_access_token='google-token')
+    monkeypatch.setattr(tools, 'get_current_tenant_context', lambda: ctx)
+    monkeypatch.setattr(tools, 'JavaLeadClient', lambda *a: pytest.fail('Must not send Google JWT to Java'))
+    assert (await tools.register_lead('A', '0901234567', '2015-01-01', confirmed=True))['status'] == 'JAVA_LOGIN_REQUIRED'

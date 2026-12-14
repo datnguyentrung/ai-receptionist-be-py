@@ -17,13 +17,14 @@ from app.generative_ui.invocation_context import (
     PresentationInvocationContext,
 )
 from app.generative_ui.models import ClientCapabilities, RendererAction
-from app.generative_ui.surface_store import SurfaceRecord, SurfaceStore
+from app.generative_ui.surface_store import ActionIdempotencyStore, SurfaceRecord, SurfaceStore
 
 logger = logging.getLogger(__name__)
 
 class GenerativeUiService:
     def __init__(self) -> None:
         self.surfaces = SurfaceStore()
+        self.business_idempotency = ActionIdempotencyStore()
 
     def is_negotiated(self, capabilities: ClientCapabilities) -> bool:
         loaded = load_catalog()
@@ -197,6 +198,63 @@ class GenerativeUiService:
             user_id=user_id, session_id=session_id, text_requested=text_requested,
         )
 
+    def compile_govern_and_remember(
+        self,
+        raw_response: str,
+        *,
+        enabled: bool,
+        tenant_id: str,
+        user_id: str,
+        session_id: str,
+        user_message: str = "",
+        routing_targets: list[str] | tuple[str, ...] = (),
+        task_scores: dict[str, float] | None = None,
+        capabilities: ClientCapabilities | None = None,
+        text_requested: bool = False,
+        already_registered: bool = False,
+        had_tool_error: bool = False,
+    ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], bool]:
+        """Compile, apply deterministic CTA Governance, attach templates, and remember surfaces."""
+        if not enabled or text_requested:
+            blocks, fallback = compile_response(raw_response)
+            text = "\n\n".join(b["text"] for b in blocks if b["type"] == "markdown")
+            return [{"type": "markdown", "text": text or "Vui lòng tiếp tục bằng tin nhắn."}], {}, fallback
+
+        with observe_span(
+            "a2ui.compile_validate",
+            as_type="chain",
+            attributes={"a2ui.enabled": True, "catalog.id": load_catalog().catalog_id},
+            input_data={"responseLength": len(raw_response)},
+        ):
+            blocks, fallback = compile_response(raw_response)
+
+        from app.generative_ui.cta_governance import govern_response_blocks
+        governed = govern_response_blocks(
+            blocks=blocks,
+            user_message=user_message,
+            routing_targets=routing_targets,
+            task_scores=task_scores,
+            capabilities=capabilities,
+            a2ui_enabled=enabled,
+            already_registered=already_registered,
+            had_tool_error=had_tool_error,
+        )
+        for block in governed.blocks:
+            if block["type"] == "a2ui":
+                self.surfaces.remember(
+                    tenant_id=tenant_id,
+                    user_id=user_id,
+                    session_id=session_id,
+                    messages=block["messages"],
+                )
+        from app.generative_ui.invocation_context import current_presentation_invocation
+        invocation = current_presentation_invocation()
+        return (
+            governed.blocks,
+            governed.templates,
+            fallback or bool(invocation and invocation.ui_validation_failed),
+        )
+
     def authorize_action(
         self,
         *,
@@ -220,6 +278,12 @@ class GenerativeUiService:
         )
         from app.generative_ui.action_registry import action_registry
         definition = action_registry.require([action.name])[0]
+        if definition.auth_policy == "authenticated":
+            from fastapi import HTTPException
+            from app.core.tenant_context import get_current_tenant_context
+            tenant = get_current_tenant_context()
+            if tenant is None or not tenant.user_access_token.strip():
+                raise HTTPException(status_code=401, detail="Cần đăng nhập để thực hiện thao tác này.")
         if definition.payload_schema is None:
             raise ValueError("Action payload schema is required")
         component = next(c for c in record.components if c["id"] == action.source_component_id)
@@ -243,8 +307,13 @@ class GenerativeUiService:
             return record, cached, intent
         return record, cached, ""
 
-    async def execute_business_action(self, action: RendererAction) -> dict:
-        """Validate a registered DTO and forward caller JWT/tenant; no surface state required."""
+    async def execute_business_action(
+        self,
+        action: RendererAction,
+        *,
+        event_id: str | None = None,
+    ) -> dict:
+        """Validate a registered DTO, enforce auth/idempotency, and forward caller JWT/tenant."""
         from fastapi import HTTPException
         from pydantic import ValidationError
         from app.core.tenant_context import get_current_tenant_context
@@ -253,15 +322,15 @@ class GenerativeUiService:
         if definition.kind != "BUSINESS_ACTION" or definition.handler is None or definition.payload_schema is None:
             raise ValueError("Business handler is not registered")
         tenant = get_current_tenant_context()
-        if tenant is None or not tenant.user_access_token.strip():
-            raise HTTPException(status_code=401, detail="Cần đăng nhập để ghi danh.")
-        if not tenant.tenant_id.strip():
+        if tenant is None or not tenant.tenant_id.strip():
             raise HTTPException(status_code=403, detail="Thiếu tenant để ghi danh.")
+        if definition.auth_policy == "authenticated" and not tenant.user_access_token.strip():
+            raise HTTPException(status_code=401, detail="Cần đăng nhập để ghi danh.")
         if len(json.dumps(action.context, ensure_ascii=False).encode()) > settings.A2UI_MAX_ACTION_CONTEXT_BYTES:
             raise HTTPException(status_code=422, detail="Action context exceeds configured byte limit")
         # Browser role/permission headers are not authorization evidence. Java verifies
         # the caller JWT and tenant before the write occurs (no CRM create permission).
-        if action.context.get("eventType") != "submit":
+        if definition.confirmation_required and action.context.get("eventType") != "submit":
             raise HTTPException(status_code=422, detail="Ghi danh cần xác nhận bằng form submit.")
         try:
             value = action.context.get("value")
@@ -280,6 +349,31 @@ class GenerativeUiService:
             }) from exc
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        if definition.idempotency_required and event_id:
+            lock = self.business_idempotency.get_lock(tenant.tenant_id, tenant.user_id, event_id)
+            async with lock:
+                cached = self.business_idempotency.get(tenant.tenant_id, tenant.user_id, event_id)
+                if cached is not None:
+                    return cached
+                result = await definition.handler(payload)
+                if result.get("status") != "REGISTERED":
+                    code = result.get("statusCode")
+                    logger.warning("A2UI_ACTION_BUSINESS_FAILED | businessStatus=%s | javaStatus=%s | reason=%s | context=%s",
+                                   result.get("status"), code, scrub_sensitive_data(result.get("message")),
+                                   request_log_metadata())
+                    raise HTTPException(status_code=code if isinstance(code, int) and 400 <= code <= 599 else 422,
+                                        detail={"message": result.get("message", "Không ghi danh được. Vui lòng thử lại."), "code": result.get("code"), "fieldErrors": {}})
+                response_dict = {
+                    "kind": "BUSINESS_ACTION",
+                    "status": result["status"],
+                    "message": result["message"],
+                    "code": result.get("code") or "",
+                    "completed": True,
+                }
+                self.business_idempotency.put(tenant.tenant_id, tenant.user_id, event_id, response_dict)
+                return response_dict
+
         result = await definition.handler(payload)
         if result.get("status") != "REGISTERED":
             code = result.get("statusCode")

@@ -122,6 +122,10 @@ async def initialize_database() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    from app.generative_ui.action_registry import action_registry
+    from app.generative_ui.template_registry import template_registry
+
+    template_registry.validate_all(action_registry)
     initialize_observability()
     try:
         initialize_face_app()
