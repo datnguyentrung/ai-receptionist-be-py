@@ -102,6 +102,8 @@ def extract_records_from_payload(payload: Any) -> list[dict[str, Any]]:
         "abstention_message",
         "citations",
         "scope_key",
+        "scopeKey",
+        "abstentionMessage",
         "query",
         "source",
         "message",

@@ -1,60 +1,64 @@
-"""Local browser smoke server. Real chat/action routes; deterministic external adapters.
-Run only as a test process on localhost; never import this into the production app.
+"""Local E2E harness: real HTTP/UI execution, deterministic model and Lead adapters.
+
+Never mount in the production application. No external business writes are made.
 """
-import importlib.util
 import json
-import sys
-from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-import uvicorn
-
-root = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(root))
-spec = importlib.util.spec_from_file_location("browser_smoke_agent_api", root / "app/api/agent_api.py")
-api = importlib.util.module_from_spec(spec)
-sys.modules[spec.name] = api
-spec.loader.exec_module(api)
+from app.api import agent_api
 from app.core.tenant_context import TrustedTenantContext, resolve_direct_agent_context
-from app.clients.java_lead_client import JavaLeadClient
-from app.core.config import settings
-
-stats = {"inference": 0, "writes": 0}
-settings.INTERNAL_GATEWAY_TOKEN = "test-process-only"
-
-async def fake_model(**kwargs):
-    stats["inference"] += 1
-    components = [{"id": "root", "component": "form", "title": "Ghi danh",
-        "submitLabel": "Xác nhận ghi danh", "children": ["name", "phone", "dob"],
-        "action": {"event": {"name": "admission.register_lead", "context": {}}}}]
-    for id_, type_, field, label in [("name", "text_input", "fullName", "Họ và tên"),
-        ("phone", "phone_input", "phoneNumber", "Số điện thoại"), ("dob", "date_picker", "birthDate", "Ngày sinh")]:
-        components.append({"id": id_, "component": type_, "label": label, "required": True,
-            "value": {"@path": "/form/" + field}})
-    raw = 'Kiểm tra thông tin. Bấm Xác nhận ghi danh để gửi.' + '<a2ui-json>' + json.dumps({
-        "components": components, "dataModel": {"form": {"fullName": "", "phoneNumber": "", "birthDate": ""}}}) + '</a2ui-json>'
-    return raw, 'test-tenant:' + kwargs['session_id'].removeprefix('test-tenant:')
-
-async def fake_java(self, payload):
-    stats["writes"] += 1
-    return {"leadId": "browser-smoke-lead", "intakeChannel": "TBOT"}
-
-api._run_agent_once = fake_model
-JavaLeadClient.create = fake_java
-api.get_agent_runner = lambda: SimpleNamespace(app_name="smoke", session_service=SimpleNamespace(get_session=no_session))
-async def no_session(**kwargs):
-    return None
+from app.generative_ui.service import GenerativeUiService
+from app.generative_ui.invocation_context import current_presentation_invocation
+from app.generative_ui.interactions.runtime import consume_domain_output
+from app.generative_ui.interactions import admission
 
 app = FastAPI()
 app.add_middleware(CORSMiddleware, allow_origins=["http://127.0.0.1:4179"], allow_methods=["*"], allow_headers=["*"])
-app.include_router(api.router)
-app.dependency_overrides[resolve_direct_agent_context] = lambda: TrustedTenantContext(
-    tenant_id="test-tenant", user_id="test-user", user_access_token="test-caller")
+ctx = TrustedTenantContext(tenant_id="test-tenant", user_id="test-user", source="java-verified",
+    user_access_token="test", permissions=("LEAD_CREATE",), enabled_features=("marketing-enrollment",))
+service = GenerativeUiService()
+service.is_negotiated = lambda _: True
+agent_api.get_generative_ui_service = lambda: service
+runner = SimpleNamespace(app_name="test", session_service=SimpleNamespace(get_session=AsyncMock(return_value=None)))
+agent_api.get_agent_runner = lambda: runner
+stats = {"inference": 0, "writes": 0}
+
+
+async def run(**kwargs):
+    stats["inference"] += 1
+    invocation = current_presentation_invocation()
+    invocation.trusted_context = ctx
+    invocation.interaction_scopes["ADMISSION_AGENT"] = ("trial-consultation",)
+    text = kwargs["user_content"].parts[0].text
+    invocation.user_messages = [text]
+    output = {"answer": "Bạn hãy điền thông tin đăng ký.", "interactionProposals": [
+        {"interactionId": "admission.trial_registration_form"}]}
+    if "tư vấn" in text:
+        output = {"answer": "Bạn muốn tập khi nào?", "adaptiveInteraction": {
+            "component": "quick_replies", "options": [{"label": "Buổi tối", "value": "Buổi tối"}],
+            "submitAction": {"actionRef": "conversation.respond", "label": "Chọn"}}}
+    return consume_domain_output(json.dumps(output), "ADMISSION_AGENT", invocation), invocation.session_id
+
+
+async def lead(**kwargs):
+    stats["writes"] += 1
+    return {"status": "REGISTERED", "message": "Đã ghi nhận Lead kiểm thử; chưa xác nhận lịch học thử."}
+
+
+agent_api._run_agent_once = run
+admission.register_lead = lead
+app.include_router(agent_api.router)
+app.dependency_overrides[resolve_direct_agent_context] = lambda: ctx
+
+
 @app.get("/test/stats")
-async def get_stats():
+def get_stats():
     return stats
 
+
 if __name__ == "__main__":
+    import uvicorn
     uvicorn.run(app, host="127.0.0.1", port=18765, log_level="warning")

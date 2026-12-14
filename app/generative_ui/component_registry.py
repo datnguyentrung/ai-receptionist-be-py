@@ -9,8 +9,11 @@ CAPABILITY_COMPONENTS: dict[PresentationCapability, tuple[str, ...]] = {
     "COMPARISON": ("comparison_table", "data_table", "card_grid", "stack"),
     "COLLECTION": ("card_list", "card_grid", "data_table", "carousel"),
     "DETAIL": ("key_value_list", "info_card", "section", "tabs"),
-    "SELECTION": ("selectable_card_group", "radio_group", "dropdown"),
-    "FORM": ("form", "form_field", "text_input", "multi_step_form"),
+    "SELECTION": ("selectable_card_group", "radio_group", "dropdown", "quick_replies",
+                  "checkbox_group", "multi_select", "segmented_control"),
+    "FORM": ("form", "form_field", "text_input", "multi_step_form", "textarea",
+             "number_input", "phone_input", "email_input", "date_picker", "time_picker",
+             "action_button", "button_group", "cta_card", "confirmation", "feedback"),
     "VISUALIZATION": (
         "bar_chart",
         "line_chart",

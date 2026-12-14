@@ -24,6 +24,7 @@ class ClientCapabilities(BaseModel):
 
 
 class A2uiChatRequest(BaseModel):
+    referral_journey_token: str | None = Field(default=None, alias="referralJourneyToken", max_length=2048)
     message: str = Field(min_length=1, max_length=32_000)
     session_id: str | None = Field(default=None, alias="sessionId", max_length=200)
     conversation_id: str | None = Field(

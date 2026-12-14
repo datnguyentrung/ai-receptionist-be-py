@@ -31,6 +31,11 @@ Mục tiêu của skill này là giúp phụ huynh/học viên mới nắm rõ c
 4. **Chốt hỗ trợ**
    - Mời phụ huynh cung cấp khung giờ mong muốn hoặc thông tin liên hệ để được hỗ trợ xếp lịch nhanh nhất.
 
+## Tương tác khi Hybrid A2UI được bật
+
+- Nếu instruction hiện tại liệt kê `admission.trial_registration_form` và người dùng chủ động muốn đăng ký, đề xuất ID này ngay trong `interactionProposals`. Form sẽ thu thập thông tin; không yêu cầu người dùng gửi họ tên/SĐT/ngày sinh bằng text trước khi mở form.
+- Khi chỉ hỏi chính sách: trả lời từ `search_trial_policy`; có thể đề xuất CTA nếu ID được cấp và ngữ cảnh phù hợp. Không tự khẳng định miễn phí khi bằng chứng không xác nhận.
+- Nếu không có ID khả dụng hoặc client chỉ hỗ trợ text, tiếp tục tư vấn bằng text; không hứa đã tạo Lead.
 
 ## Hợp đồng Java hiện tại
 

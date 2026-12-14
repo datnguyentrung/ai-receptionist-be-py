@@ -165,7 +165,7 @@ class SummaryPresentationPlan(PresentationPlanBase):
 class FormFieldIntent(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
-    field_key: str = Field(alias="fieldKey", min_length=1, max_length=80)
+    field_key: str = Field(alias="fieldKey", min_length=1, max_length=80, pattern=r"^[A-Za-z][A-Za-z0-9_]*$")
     component: Literal[
         "text_input",
         "textarea",
@@ -199,6 +199,7 @@ class FormFieldIntent(BaseModel):
     step: float | None = None
     unit: str | None = Field(default=None, max_length=80)
     use_field_wrapper: bool = Field(default=False, alias="useFieldWrapper")
+    default_value: str | int | float | bool | None = Field(default=None, alias="defaultValue")
 
 
 class FormPresentationPlan(PresentationPlanBase):

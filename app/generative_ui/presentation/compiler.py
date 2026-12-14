@@ -489,7 +489,7 @@ class FormPlanHandler:
             for field_spec in plan.fields:
                 field_id = context.next_component_id(field_spec.component)
                 binding_path = f"/form/{field_spec.field_key}"
-                data_model["form"][field_spec.field_key] = None
+                data_model["form"][field_spec.field_key] = field_spec.default_value
                 field_comp: dict[str, Any] = {
                     "id": field_id,
                     "component": field_spec.component,
@@ -556,6 +556,14 @@ class FormPlanHandler:
                 root_comp["description"] = plan.description
             if plan.component == "multi_step_form":
                 root_comp["totalSteps"] = plan.total_steps or max(1, len(child_ids))
+            if plan.actions:
+                root_comp["id"] = context.next_component_id("form")
+                buttons = []
+                for action in plan.actions:
+                    buttons.append({"id": context.next_component_id("action"),
+                                    "component": "action_button", "label": action.label,
+                                    "action": _to_event_action(action)})
+                return [{"id": "root", "component": "stack", "children": [root_comp["id"], *[b["id"] for b in buttons]]}, root_comp, *components, *buttons], data_model
             return [root_comp, *components], data_model
 
         if plan.component in {
@@ -621,6 +629,12 @@ class FormPlanHandler:
                 core["description"] = plan.description
             if act is not None:
                 core["action"] = _to_event_action(act)
+        if plan.component == "confirmation" and plan.actions:
+            core_id = context.next_component_id("confirmation")
+            buttons = [{"id": context.next_component_id("action"), "component": "action_button",
+                        "label": act.label, "action": _to_event_action(act)} for act in plan.actions]
+            return [{"id": "root", "component": "stack", "children": [core_id, *[b["id"] for b in buttons]]},
+                    {"id": core_id, **core}, *buttons], data_model
         return [{"id": "root", **core}], data_model
 
 

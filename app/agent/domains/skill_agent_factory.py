@@ -7,6 +7,7 @@ from typing import Any
 
 from google.adk import skills
 from google.adk.agents import Agent
+from google.adk.models.llm_request import LlmRequest
 
 from app.agent.adk.model_factory import create_model
 from app.agent.tools.catalog_contracts import JAVA_TOOL_CONTRACTS
@@ -59,6 +60,8 @@ def create_skill_domain_agent(
         "Hãy dùng trực tiếp giá trị trong records, không thay bằng nội dung chung chung và không gọi lại "
         "cùng tool bằng cách diễn đạt query khác. Nếu `noNewEvidence=true`, phải dừng tra cứu tool đó "
         "và tổng hợp câu trả lời từ dữ liệu đã có.\n"
+        "Nếu tool trả `knowledgeContext`, dùng facts/passages trong đó làm bằng chứng tư vấn; "
+        "records rỗng không có nghĩa là knowledgeContext không có dữ liệu.\n"
         "Khi cần tra cứu nhiều thông tin độc lập và đã đủ tham số, ưu tiên gọi đồng thời các tool tương ứng trong cùng một lượt. "
         "Trạng thái AUTHENTICATION_REQUIRED, FORBIDDEN, UNAVAILABLE, PLAN_SELECTION_REQUIRED hoặc DISCOUNT_NOT_VERIFIED "
         "là giới hạn nguồn/tham số, không phải xác nhận không có dữ liệu hay đã hoàn tất nghiệp vụ. "
@@ -72,6 +75,15 @@ def create_skill_domain_agent(
 
     async def instruction_provider(context: Any) -> str:
         text = await base_provider(context)
+        from app.generative_ui.invocation_context import current_presentation_invocation
+        invocation = current_presentation_invocation()
+        if invocation is not None and invocation.a2ui_enabled and invocation.preference != "TEXT_ONLY":
+            from app.core.tenant_context import get_current_tenant_context
+            invocation.trusted_context = get_current_tenant_context()
+            invocation.referral_journey_token = context.state.get("interaction:referral_journey_token")
+            from app.generative_ui.interactions.instruction import interaction_instruction
+            invocation.interaction_scopes[name] = tuple(skill_codes)
+            text += "\n\n" + interaction_instruction(name, tuple(skill_codes), invocation.trusted_context)
         if context.state.get("adaptive:branch_scope") == name:
             text += (
                 f"\nĐây là nhánh {name} trong một yêu cầu nhiều domain. "
@@ -80,6 +92,15 @@ def create_skill_domain_agent(
         return text
 
     dedup_tools = list(dict.fromkeys(additional_tools))
+    async def constrain_output(callback_context: Any, llm_request: LlmRequest) -> None:
+        from app.generative_ui.invocation_context import current_presentation_invocation
+        invocation = current_presentation_invocation()
+        if invocation is not None and invocation.a2ui_enabled and invocation.preference != "TEXT_ONLY":
+            from google.genai import types
+            if llm_request.config is None:
+                llm_request.config = types.GenerateContentConfig()
+            llm_request.config.response_mime_type = "application/json"
+
     for tool in dedup_tools:
         contract = JAVA_TOOL_CONTRACTS.get(getattr(tool, "__name__", ""))
         if contract is not None:
@@ -90,6 +111,7 @@ def create_skill_domain_agent(
         description=description,
         instruction=instruction_provider,
         tools=[capture_data_tool(tool) for tool in dedup_tools],
+        before_model_callback=constrain_output,
     )
 
 

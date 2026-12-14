@@ -27,6 +27,7 @@ class TrustedTenantContext(BaseModel, frozen=True):
     permissions: tuple[str, ...] = ()
     user_access_token: str = ""
     source: str = "java-gateway"
+    enabled_features: tuple[str, ...] = ()
 
     def has_permission(self, permission: str) -> bool:
         return permission in self.permissions
@@ -139,19 +140,23 @@ async def resolve_direct_agent_context(
             detail="X-Tenant-Id header is required.",
         )
 
+    if x_internal_service_token:
+        return await require_internal_tenant_context(
+            authorization=authorization,
+            x_internal_service_token=x_internal_service_token,
+            x_tenant_id=x_tenant_id, x_user_id=x_user_id,
+            x_user_roles=x_user_roles, x_user_permissions=x_user_permissions,
+            x_user_access_token=x_user_access_token,
+        )
     user_id = (x_user_id or "").strip() or "guest-anonymous"
     bearer = _extract_bearer(authorization)
-    access_token = (x_user_access_token or "").strip() or bearer
-    roles = tuple(r.strip() for r in (x_user_roles or "").split(",") if r.strip())
-    permissions = tuple(p.strip() for p in (x_user_permissions or "").split(",") if p.strip())
-    source = "java-gateway" if (x_internal_service_token or "").strip() else "direct-client"
+    # Access lookup is deliberately opt-in and is not part of chat/action requests.
+    # Direct-client headers do not establish verified roles or permissions.
     return TrustedTenantContext(
         tenant_id=tenant_id,
         user_id=user_id,
-        roles=roles,
-        permissions=permissions,
-        user_access_token=access_token,
-        source=source,
+        user_access_token=bearer,
+        source="direct-client" if bearer else "direct-guest",
     )
 
 

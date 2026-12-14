@@ -68,6 +68,11 @@ class PresentationInvocationContext:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     dataset_registry: DatasetRegistry = field(init=False)
     composer_state: Any = field(default=None)
+    interaction_outputs: dict[str, Any] = field(default_factory=dict)
+    interaction_scopes: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    trusted_context: Any = field(default=None, repr=False)
+    referral_journey_token: str | None = field(default=None, repr=False)
+    user_messages: list[str] = field(default_factory=list, repr=False)
     ui_validation_failed: bool = False
 
     def __post_init__(self) -> None:
@@ -217,3 +222,5 @@ async def presentation_invocation_scope(
         context.artifacts.clear()
         context.fingerprints.clear()
         context.render_fingerprints.clear()
+        context.interaction_outputs.clear()
+        context.interaction_scopes.clear()

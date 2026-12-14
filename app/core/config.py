@@ -234,6 +234,9 @@ class Settings(BaseSettings):
 
     # Adaptive Hybrid Multi-Agent Architecture & Execution Budget
     CONDITIONAL_A2UI_ENABLED: bool = True
+    A2UI_INTERACTIONS_ENABLED: bool = True
+    # Server-owned per-tenant restrictions; never accepted from action payloads.
+    A2UI_INTERACTION_TENANT_CONFIG: dict[str, dict[str, object]] = Field(default_factory=dict)
     A2UI_GENERATIVE_MODE_ENABLED: bool = True
     TOKEN_BREAKDOWN_OBSERVABILITY_ENABLED: bool = True
 

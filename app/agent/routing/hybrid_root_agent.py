@@ -33,6 +33,9 @@ from app.core.latency import measure_step
 from app.core.observability import observe_span, set_span_output
 from app.core.tenant_context import get_current_tenant_context
 from app.generative_ui.compiler import constrain_agent_response
+from app.generative_ui.invocation_context import current_presentation_invocation
+from app.generative_ui.interactions.runtime import consume_domain_output
+from app.generative_ui.presentation_policy import evaluate_presentation_eligibility, filter_relevant_datasets
 from app.utils.ingestion_logger import write_raw_trace
 
 logger = logging.getLogger(__name__)
@@ -252,7 +255,9 @@ class HybridRootAgent(BaseAgent):
                 {"error": f"{type(exc).__name__}: {exc}"},
             )
             raise
-        return constrain_agent_response("\n".join(chunks).strip(), target_agent)
+        invocation = current_presentation_invocation()
+        raw = chunks[-1] if chunks and invocation and target_name in invocation.interaction_scopes else "\n".join(chunks).strip()
+        return constrain_agent_response(consume_domain_output(raw, target_name, invocation), target_agent)
 
     async def _route_request(
         self,
@@ -413,6 +418,9 @@ class HybridRootAgent(BaseAgent):
     ) -> AsyncGenerator[Event, None]:
         message = extract_message(ctx)
         history = extract_history(ctx)
+        invocation = current_presentation_invocation()
+        if invocation is not None:
+            invocation.user_messages = [item["content"] for item in history if item["role"] == "user"] + [message]
 
         write_raw_trace(
             "🧭 [HYBRID ROUTER EVALUATING]",
@@ -474,25 +482,109 @@ class HybridRootAgent(BaseAgent):
                 raise RuntimeError(f"Routing target not found: {target_name}")
             async with aclosing(target_agent.run_async(ctx)) as events:
                 async for event in events:
-                    if event.is_final_response() and event.content and event.content.parts:
-                        text_parts = [
-                            part.text
-                            for part in event.content.parts
-                            if not getattr(part, "thought", False)
-                            and isinstance(getattr(part, "text", None), str)
-                            and part.text
-                        ]
-                        if text_parts:
-                            combined = "".join(text_parts)
-                            constrained = constrain_agent_response(combined, target_agent)
-                            preserved = [
-                                part
+                    text = _extract_event_text(event)
+                    has_tool_parts = bool(
+                        event.content
+                        and any(
+                            getattr(p, "function_call", None) is not None
+                            or getattr(p, "function_response", None) is not None
+                            for p in (event.content.parts or [])
+                        )
+                    )
+                    if text and event.author != "user":
+                        collected_text.append(text)
+                    if (
+                        invocation is not None
+                        and invocation.a2ui_enabled
+                        and invocation.preference != "TEXT_ONLY"
+                        and text
+                        and not has_tool_parts
+                        and event.author != "user"
+                    ):
+                        buffered_text_events.append(event)
+                    else:
+                        if event.is_final_response() and event.content and event.content.parts:
+                            text_parts = [
+                                part.text
                                 for part in event.content.parts
-                                if getattr(part, "thought", False)
-                                or not (isinstance(getattr(part, "text", None), str) and part.text)
+                                if not getattr(part, "thought", False)
+                                and isinstance(getattr(part, "text", None), str)
+                                and part.text
                             ]
-                            event.content.parts = [*preserved, types.Part(text=constrained)]
-                    yield event
+                            if text_parts:
+                                combined = "".join(text_parts)
+                                constrained = constrain_agent_response(combined, target_agent)
+                                preserved = [
+                                    part
+                                    for part in event.content.parts
+                                    if getattr(part, "thought", False)
+                                    or not (isinstance(getattr(part, "text", None), str) and part.text)
+                                ]
+                                event.content.parts = [*preserved, types.Part(text=constrained)]
+                        yield event
+
+            if invocation is not None and invocation.a2ui_enabled and invocation.preference != "TEXT_ONLY":
+                raw = collected_text[-1] if collected_text and target_name in invocation.interaction_scopes else "\n".join(collected_text).strip()
+                answer = constrain_agent_response(consume_domain_output(raw, target_name, invocation), target_agent)
+                collected_text = [answer]
+                if target_name in invocation.interaction_outputs:
+                    buffered_text_events = [Event(
+                        author=target_name, invocation_id=ctx.invocation_id,
+                        content=types.Content(role="model", parts=[types.Part(text=answer)]),
+                    )]
+                datasets = invocation.dataset_registry.list_available_datasets()
+                interaction_only = bool(invocation.interaction_outputs) and not filter_relevant_datasets(
+                    datasets, user_message=message
+                ).relevant_datasets
+                if datasets and not interaction_only:
+                    budget = current_execution_budget.get()
+                    eligibility = evaluate_presentation_eligibility(
+                        a2ui_enabled=invocation.a2ui_enabled,
+                        preference=invocation.preference,
+                        client_capabilities=invocation.capabilities,
+                        available_dataset_refs=[d["datasetRef"] for d in datasets],
+                        available_action_refs=[],
+                    )
+                    composer = UnifiedResponseComposer()
+                    composer_result = await composer.compose(
+                        ComposerInput(
+                            userMessage=message,
+                            conversationContext=history,
+                            domainResults=[
+                                DomainBranchResult(
+                                    agentId=target_name,
+                                    status="SUCCESS",
+                                    content="\n".join(collected_text).strip(),
+                                )
+                            ],
+                            datasets=datasets,
+                            presentationEligibility=eligibility,
+                            preserveDomainAnswer=True,
+                        ),
+                        budget=budget,
+                        deadline=budget.request_deadline if budget else None,
+                    )
+                    invocation.composer_state = composer_result
+                    if composer_result.full_text_answer:
+                        yield Event(
+                            author=self.name,
+                            invocation_id=ctx.invocation_id,
+                            content=types.Content(
+                                role="model",
+                                parts=[types.Part(text=composer_result.full_text_answer)],
+                            ),
+                        )
+                    return
+
+                budget = current_execution_budget.get()
+                if budget is not None:
+                    await budget.release_reservation("final_response")
+                for ev in buffered_text_events:
+                    yield ev
+            else:
+                budget = current_execution_budget.get()
+                if budget is not None:
+                    await budget.release_reservation("final_response")
             return
 
         # Multi-agent execution with dependency-aware parallel scheduler.

@@ -1,10 +1,11 @@
 """Unit tests for multi-domain routing architecture and domain agents."""
 
+import asyncio
+import inspect
 from types import SimpleNamespace
 
 import pytest
 from google.adk.tools.agent_tool import AgentTool
-from google.adk.tools.skill_toolset import SkillToolset
 from google.genai import types
 
 from app.agent.agent import root_agent
@@ -20,7 +21,7 @@ from app.agent.domains.ingestion.context_filter import (
     compact_ingestion_before_model,
 )
 from app.agent.routing.clef_router import VALID_ROUTES
-from app.agent.routing.hybrid_root_agent import DIRECT_ROUTES
+from app.agent.routing.criteria_registry import AGENTS
 from app.agent.routing.routing_agent import create_llm_fallback_agent
 from app.agent.routing.tools import ask_clarifying_question
 from app.agent.tools.admission_tools import (
@@ -96,9 +97,10 @@ def test_chatchit_agent_is_agent_tool_not_sub_agent():
     """CHATCHIT_AGENT đã chuyển từ sub-agent sang AgentTool với 3 skill giao tiếp."""
     agent = create_chatchit_agent()
     assert agent.name == "CHATCHIT_AGENT"
-    assert isinstance(agent.tools[0], SkillToolset)
+    assert len(agent.tools) == 1
+    assert inspect.iscoroutinefunction(agent.tools[0].run_async)
     assert "CHATCHIT_AGENT" in VALID_ROUTES
-    assert "CHATCHIT_AGENT" in DIRECT_ROUTES
+    assert "CHATCHIT_AGENT" in AGENTS
 
     fallback = create_llm_fallback_agent()
     sub_agent_names = {sub_agent.name for sub_agent in fallback.sub_agents}
@@ -129,7 +131,7 @@ def test_clef_hybrid_root_resolves_agent_tools_and_sub_agents():
         "CENTER_INFO_AGENT",
         "CHATCHIT_AGENT",
     }
-    assert expected_routes == DIRECT_ROUTES
+    assert expected_routes == set(AGENTS)
     assert expected_routes.union({"ASK_CLARIFICATION"}) == VALID_ROUTES
 
     for route in expected_routes:
@@ -139,7 +141,7 @@ def test_clef_hybrid_root_resolves_agent_tools_and_sub_agents():
 
 
 def test_domain_agent_tools_skills_and_stub_functions():
-    """Kiểm tra 5 AgentTools nạp đúng SkillToolset và các FunctionTool stub."""
+    """Kiểm tra 5 domain nạp skill instructions và trực tiếp đăng ký async business tools."""
     cases = [
         (
             create_admission_agent(),
@@ -199,31 +201,12 @@ def test_domain_agent_tools_skills_and_stub_functions():
     ]
 
     for agent, expected_skills, expected_tools in cases:
-        assert len(agent.tools) == 1
-        toolset = agent.tools[0]
-        assert isinstance(toolset, SkillToolset)
-        assert set(toolset._registry._descriptors.keys()) == set(expected_skills)
-        assert set(toolset._provided_tools_by_name.keys()) == expected_tools
-
-    # FunctionTools not backed by a Java API in this rollout remain stubs.
-    stub_calls = [
-        lambda: search_trial_policy("học thử"),
-        lambda: search_tuition_policy("bảo lưu"),
-        lambda: search_discount_policy("ưu đãi"),
-        lambda: calculate_tuition("gói cơ bản"),
-        lambda: search_payment_policy("chuyển khoản"),
-        lambda: search_training_knowledge("bài quyền"),
-        lambda: search_training_benefits("lợi ích"),
-        lambda: search_belt_system("hệ thống đai"),
-        lambda: search_exam_policy("thi lên đai"),
-        lambda: search_training_policy("học bù"),
-        lambda: search_center_knowledge("lịch sử"),
-        lambda: search_opening_hours("giờ mở cửa"),
-        lambda: search_center_facilities("cơ sở vật chất"),
-    ]
-    for call in stub_calls:
-        with pytest.raises(NotImplementedError):
-            call()
+        names = {getattr(tool, "name", getattr(tool, "__name__", None)) for tool in agent.tools}
+        assert names == expected_tools
+        instruction = asyncio.run(agent.instruction(SimpleNamespace(state={})))
+        for skill in expected_skills:
+            assert f"### Skill: {skill}" in instruction
+        assert all(inspect.iscoroutinefunction(tool.run_async) for tool in agent.tools)
 
 
 def test_calculation_agent_sequential_structure():
