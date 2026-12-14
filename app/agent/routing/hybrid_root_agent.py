@@ -96,8 +96,10 @@ def _build_thresholds() -> Thresholds:
 def _extract_event_text(event: Event) -> str:
     if not event.content or not event.content.parts:
         return ""
-    return " ".join(
-        str(part.text) for part in event.content.parts if getattr(part, "text", None)
+    return "".join(
+        str(part.text)
+        for part in event.content.parts
+        if not getattr(part, "thought", False) and getattr(part, "text", None)
     ).strip()
 
 
@@ -472,10 +474,24 @@ class HybridRootAgent(BaseAgent):
                 raise RuntimeError(f"Routing target not found: {target_name}")
             async with aclosing(target_agent.run_async(ctx)) as events:
                 async for event in events:
-                    if event.is_final_response() and event.content:
-                        for part in event.content.parts or []:
-                            if part.text:
-                                part.text = constrain_agent_response(part.text, target_agent)
+                    if event.is_final_response() and event.content and event.content.parts:
+                        text_parts = [
+                            part.text
+                            for part in event.content.parts
+                            if not getattr(part, "thought", False)
+                            and isinstance(getattr(part, "text", None), str)
+                            and part.text
+                        ]
+                        if text_parts:
+                            combined = "".join(text_parts)
+                            constrained = constrain_agent_response(combined, target_agent)
+                            preserved = [
+                                part
+                                for part in event.content.parts
+                                if getattr(part, "thought", False)
+                                or not (isinstance(getattr(part, "text", None), str) and part.text)
+                            ]
+                            event.content.parts = [*preserved, types.Part(text=constrained)]
                     yield event
             return
 

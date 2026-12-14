@@ -21,6 +21,29 @@ from app.generative_ui.surface_store import ActionIdempotencyStore, SurfaceRecor
 
 logger = logging.getLogger(__name__)
 
+
+def _materialize_grounded_fallback(
+    blocks: list[dict[str, Any]],
+    invocation: PresentationInvocationContext | None,
+) -> list[dict[str, Any]]:
+    """Build a plain-text Markdown table from captured tool datasets when A2UI fails."""
+    if invocation is None or any(b.get("type") == "a2ui" for b in blocks):
+        return blocks
+    datasets = invocation.dataset_registry.list_available_datasets()
+    if not datasets:
+        return blocks
+    existing_text = "\n\n".join(
+        b["text"] for b in blocks if b.get("type") == "markdown" and b.get("text")
+    ).strip()
+    if "|" in existing_text:
+        return blocks
+    from app.generative_ui.grounded_response import build_grounded_markdown
+
+    grounded = build_grounded_markdown(datasets, narrative=existing_text)
+    if grounded:
+        return [{"type": "markdown", "text": grounded}]
+    return blocks
+
 class GenerativeUiService:
     def __init__(self) -> None:
         self.surfaces = SurfaceStore()
@@ -47,10 +70,15 @@ class GenerativeUiService:
         text_requested: bool = False,
         custom_ui_requested: bool = False,
     ) -> tuple[list[dict[str, Any]], bool]:
+        from app.generative_ui.invocation_context import current_presentation_invocation
+        invocation = current_presentation_invocation()
         if not enabled or text_requested:
             blocks, fallback = compile_response(raw_response)
+            effective_fallback = fallback or bool(invocation and invocation.ui_validation_failed)
+            if effective_fallback and not any(b["type"] == "a2ui" for b in blocks):
+                blocks = _materialize_grounded_fallback(blocks, invocation)
             text = "\n\n".join(b["text"] for b in blocks if b["type"] == "markdown")
-            return [{"type": "markdown", "text": text or "Vui lòng tiếp tục bằng tin nhắn."}], fallback
+            return [{"type": "markdown", "text": text or "Vui lòng tiếp tục bằng tin nhắn."}], effective_fallback
         with observe_span(
             "a2ui.compile_validate",
             as_type="chain",
@@ -58,6 +86,9 @@ class GenerativeUiService:
             input_data={"responseLength": len(raw_response)},
         ):
             blocks, fallback = compile_response(raw_response)
+        effective_fallback = fallback or bool(invocation and invocation.ui_validation_failed)
+        if effective_fallback and not any(b["type"] == "a2ui" for b in blocks):
+            blocks = _materialize_grounded_fallback(blocks, invocation)
         for block in blocks:
             if block["type"] == "a2ui":
                 self.surfaces.remember(
@@ -66,9 +97,7 @@ class GenerativeUiService:
                     session_id=session_id,
                     messages=block["messages"],
                 )
-        from app.generative_ui.invocation_context import current_presentation_invocation
-        invocation = current_presentation_invocation()
-        return blocks, fallback or bool(invocation and invocation.ui_validation_failed)
+        return blocks, effective_fallback
 
     async def assemble_composed_response(
         self,
@@ -215,10 +244,15 @@ class GenerativeUiService:
         had_tool_error: bool = False,
     ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], bool]:
         """Compile, apply deterministic CTA Governance, attach templates, and remember surfaces."""
+        from app.generative_ui.invocation_context import current_presentation_invocation
+        invocation = current_presentation_invocation()
         if not enabled or text_requested:
             blocks, fallback = compile_response(raw_response)
+            effective_fallback = fallback or bool(invocation and invocation.ui_validation_failed)
+            if effective_fallback and not any(b["type"] == "a2ui" for b in blocks):
+                blocks = _materialize_grounded_fallback(blocks, invocation)
             text = "\n\n".join(b["text"] for b in blocks if b["type"] == "markdown")
-            return [{"type": "markdown", "text": text or "Vui lòng tiếp tục bằng tin nhắn."}], {}, fallback
+            return [{"type": "markdown", "text": text or "Vui lòng tiếp tục bằng tin nhắn."}], {}, effective_fallback
 
         with observe_span(
             "a2ui.compile_validate",
@@ -227,6 +261,10 @@ class GenerativeUiService:
             input_data={"responseLength": len(raw_response)},
         ):
             blocks, fallback = compile_response(raw_response)
+
+        effective_fallback = fallback or bool(invocation and invocation.ui_validation_failed)
+        if effective_fallback and not any(b["type"] == "a2ui" for b in blocks):
+            blocks = _materialize_grounded_fallback(blocks, invocation)
 
         from app.generative_ui.cta_governance import govern_response_blocks
         governed = govern_response_blocks(
@@ -247,12 +285,10 @@ class GenerativeUiService:
                     session_id=session_id,
                     messages=block["messages"],
                 )
-        from app.generative_ui.invocation_context import current_presentation_invocation
-        invocation = current_presentation_invocation()
         return (
             governed.blocks,
             governed.templates,
-            fallback or bool(invocation and invocation.ui_validation_failed),
+            effective_fallback,
         )
 
     def authorize_action(
