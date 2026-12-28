@@ -162,6 +162,16 @@ class SurfaceStore:
             while len(record.processed_events) > 100:
                 record.processed_events.pop(next(iter(record.processed_events)))
 
+    def evict_user(self, user_id: str) -> int:
+        """Remove all surface records belonging to a deleted/blocked user across all tenants."""
+        if not user_id:
+            return 0
+        with self._lock:
+            keys = [k for k, r in self._records.items() if r.user_id == user_id]
+            for key in keys:
+                self._records.pop(key, None)
+            return len(keys)
+
 
 class ActionIdempotencyStore:
     """Stateless-surface idempotency and concurrency guard for BUSINESS_ACTION."""
@@ -212,3 +222,16 @@ class ActionIdempotencyStore:
             self._prune()
             self._entries[key] = (monotonic(), dict(result))
             self._prune()
+
+    def evict_user(self, user_id: str) -> int:
+        """Remove all idempotency entries and locks belonging to a deleted/blocked user."""
+        if not user_id:
+            return 0
+        with self._lock:
+            keys = [k for k in self._entries if k[1] == user_id]
+            lock_keys = [k for k in self._locks if k[1] == user_id]
+            for key in keys:
+                self._entries.pop(key, None)
+            for key in lock_keys:
+                self._locks.pop(key, None)
+            return len(keys)

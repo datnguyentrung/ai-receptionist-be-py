@@ -34,9 +34,8 @@ class FaceEmbeddingService:
         filename = file.filename or ""
         content_type = (file.content_type or "").lower()
         logger.info(
-            "request_received | requestId=%s | filename=%s | mimeType=%s",
+            "request_received | requestId=%s | mimeType=%s",
             request_id,
-            filename,
             content_type,
         )
 
@@ -63,9 +62,8 @@ class FaceEmbeddingService:
         file_read_ms = (time.perf_counter() - step_start) * 1000
         size_bytes = len(contents)
         logger.info(
-            "file_read_completed | requestId=%s | filename=%s | mimeType=%s | sizeBytes=%s | durationMs=%.2f",
+            "file_read_completed | requestId=%s | mimeType=%s | sizeBytes=%s | durationMs=%.2f",
             request_id,
-            filename,
             content_type,
             size_bytes,
             file_read_ms,
@@ -174,11 +172,10 @@ class FaceEmbeddingService:
             validate_ms,
         )
         logger.info(
-            "response_completed | requestId=%s | filename=%s | mimeType=%s | "
+            "response_completed | requestId=%s | mimeType=%s | "
             "sizeBytes=%s | imageShape=%s | faceCount=%s | dimension=%s | providers=%s | "
             "timing={readMs=%.2f, decodeMs=%.2f, detectMs=%.2f, validateMs=%.2f, totalMs=%.2f}",
             request_id,
-            filename,
             content_type,
             size_bytes,
             tuple(image_np.shape),

@@ -150,3 +150,23 @@ class ChatMessage(Base):
     conversation: Mapped[ChatConversation] = relationship(
         "ChatConversation", back_populates="messages"
     )
+
+
+class UserDeletionBlock(Base):
+    """Durable blocklist record for users undergoing or having completed account deletion."""
+
+    __tablename__ = "user_deletion_block"
+    __table_args__ = (
+        Index("ix_user_deletion_block_request_id", "request_id"),
+        {"schema": "chat"},
+    )
+
+    user_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    request_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    blocked_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )

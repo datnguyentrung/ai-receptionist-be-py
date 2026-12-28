@@ -11,7 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.session import AsyncSessionLocal
 from app.models.chat import ChatConversation, ChatMessage, ChatMessageStatus, ChatRole
-from app.services.chat.auth import ChatIdentity
+from app.services.chat.account_deletion import account_deletion_service
+from app.services.chat.auth import ChatIdentity, ensure_chat_identity_not_blocked
 from app.services.chat.repository import ChatRepository
 
 GUEST_TTL_DAYS = 30
@@ -56,6 +57,7 @@ class ChatPersistenceService:
         identity: ChatIdentity,
         title: str | None = None,
     ) -> ChatConversation:
+        await ensure_chat_identity_not_blocked(identity)
         async with self._session_factory() as session:
             repo = ChatRepository(session)
             conv = await repo.create_conversation(
@@ -170,6 +172,14 @@ class ChatPersistenceService:
         guest_id: str,
         user_id: str,
     ) -> list[str]:
+        if await account_deletion_service.is_user_blocked(user_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "code": "ACCOUNT_DELETION_IN_PROGRESS",
+                    "message": "Account deletion is in progress.",
+                },
+            )
         async with self._session_factory() as session:
             repo = ChatRepository(session)
             claimed_ids = await repo.claim_guest_conversations(
@@ -189,6 +199,7 @@ class ChatPersistenceService:
         client_message_id: str | None,
         request_id: str,
     ) -> PreparedTurn:
+        await ensure_chat_identity_not_blocked(identity)
         async with self._session_factory() as session:
             repo = ChatRepository(session)
             if conversation_id:
@@ -299,6 +310,12 @@ class ChatPersistenceService:
     ) -> None:
         msg_uuid = self._parse_uuid(message_id, "message_id")
         async with self._session_factory() as session:
+            msg = await session.get(ChatMessage, msg_uuid)
+            if msg is None:
+                return
+            conv = await session.get(ChatConversation, msg.conversation_id)
+            if conv is not None and conv.user_id and await account_deletion_service.is_user_blocked(conv.user_id):
+                return
             repo = ChatRepository(session)
             await repo.update_message(
                 message_id=msg_uuid,

@@ -3,6 +3,7 @@ from .chat import (
     ChatMessage,
     ChatMessageStatus,
     ChatRole,
+    UserDeletionBlock,
 )
 from .ingestion_commit_approval import (
     IngestionCommitApproval,
@@ -46,6 +47,7 @@ __all__ = [
     "ChatMessage",
     "ChatMessageStatus",
     "ChatRole",
+    "UserDeletionBlock",
     "IngestionCommitApproval",
     "IngestionEntityResolutionReview",
     "IngestionFactConflict",

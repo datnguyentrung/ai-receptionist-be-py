@@ -11,6 +11,7 @@ import httpx
 from fastapi import HTTPException, Request, status
 
 from app.core.config import settings
+from app.services.chat.account_deletion import account_deletion_service
 
 GUEST_TOKEN_PREFIX = "chat-guest-v1"
 USER_TOKEN_PREFIX = "chat-user-v1"
@@ -184,16 +185,32 @@ def try_resolve_chat_identity(request: Request) -> ChatIdentity | None:
     return None
 
 
+async def ensure_chat_identity_not_blocked(identity: ChatIdentity | None) -> None:
+    """Reject requests for any user currently blocked for account deletion."""
+    if identity is None or not identity.user_id:
+        return
+    if await account_deletion_service.is_user_blocked(identity.user_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "ACCOUNT_DELETION_IN_PROGRESS",
+                "message": "Account deletion is in progress.",
+            },
+        )
+
+
 async def resolve_chat_identity(request: Request) -> ChatIdentity:
     """FastAPI dependency requiring a verified ChatIdentity."""
     if request.headers.get("X-Auth-Provider") == "supabase":
-        return await _resolve_supabase_identity(request)
-    identity = try_resolve_chat_identity(request)
-    if identity is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing chat authentication token",
-        )
+        identity = await _resolve_supabase_identity(request)
+    else:
+        identity = try_resolve_chat_identity(request)
+        if identity is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Missing chat authentication token",
+            )
+    await ensure_chat_identity_not_blocked(identity)
     return identity
 
 

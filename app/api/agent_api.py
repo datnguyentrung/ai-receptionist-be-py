@@ -81,6 +81,8 @@ from app.services.chat import (
     resolve_chat_identity,
     try_resolve_chat_identity,
 )
+from app.services.chat.account_deletion import account_deletion_service
+from app.services.chat.auth import ensure_chat_identity_not_blocked
 
 logger = logging.getLogger(__name__)
 
@@ -111,6 +113,42 @@ def get_agent_runner() -> Runner:
         artifact_service=InMemoryArtifactService(),
         auto_create_session=True,
     )
+
+
+def evict_user_runtime_state(user_id: str) -> int:
+    """Evict in-memory ADK sessions/artifacts and Generative UI state for a deleted/blocked user."""
+    evicted = 0
+    if get_agent_runner.cache_info().currsize > 0:
+        runner = get_agent_runner()
+        session_service = runner.session_service
+        sessions_map = getattr(session_service, "sessions", None)
+        if isinstance(sessions_map, dict):
+            for app_sessions in sessions_map.values():
+                if isinstance(app_sessions, dict):
+                    user_sessions = app_sessions.pop(user_id, None)
+                    if isinstance(user_sessions, dict):
+                        evicted += len(user_sessions)
+        artifact_service = runner.artifact_service
+        artifacts_map = getattr(artifact_service, "artifacts", None)
+        if isinstance(artifacts_map, dict):
+            stale_keys = [
+                k for k in artifacts_map if isinstance(k, tuple) and len(k) >= 2 and k[1] == user_id
+            ]
+            for key in stale_keys:
+                artifacts_map.pop(key, None)
+
+    try:
+        from app.generative_ui.service import generative_ui_service
+
+        evicted += generative_ui_service.surfaces.evict_user(user_id)
+        generative_ui_service.business_idempotency.evict_user(user_id)
+    except Exception:
+        logger.debug("Generative UI eviction skipped", exc_info=True)
+
+    return evicted
+
+
+account_deletion_service.register_runtime_evictor(evict_user_runtime_state)
 
 
 def _sse_frame(event_name: str, payload: dict[str, Any]) -> str:
@@ -289,6 +327,7 @@ async def _resolve_effective_context(
     )
     if identity is None:
         return fallback_ctx, None
+    await ensure_chat_identity_not_blocked(identity)
     # Tạo TrustedTenantContext mới dựa trên danh tính chat đã xác thực
     ctx = TrustedTenantContext(
         tenant_id=identity.tenant_id,
