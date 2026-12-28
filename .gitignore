@@ -29,3 +29,5 @@ pyright-report.json
 .codegraph**
 .fog/**
 .ruff_cache**
+
+labs/dataset/TaekLink_dataset_500_per_label/
