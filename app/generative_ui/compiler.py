@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from uuid import uuid4
 from functools import lru_cache
 from typing import Any
@@ -17,6 +18,23 @@ from app.generative_ui.catalog import load_catalog
 from app.generative_ui.validator import validate_a2ui_messages
 
 logger = logging.getLogger(__name__)
+
+_ORPHAN_A2UI_TAG_RE = re.compile(r"</?a2ui-json\b[^>]*>", re.IGNORECASE)
+_FENCED_A2UI_BLOCK_RE = re.compile(
+    r"```(?:a2ui-json|json|xml)?\s*\n?\s*(<a2ui-json\b.*?</a2ui-json>)\s*\n?\s*```",
+    re.DOTALL | re.IGNORECASE,
+)
+_EMPTY_FENCE_RE = re.compile(r"```(?:a2ui-json|json|xml)?\s*```", re.IGNORECASE)
+
+
+def _clean_markdown(text: str) -> str:
+    cleaned = _ORPHAN_A2UI_TAG_RE.sub("", text)
+    cleaned = _EMPTY_FENCE_RE.sub("", cleaned)
+    if cleaned.count("```") % 2 == 1:
+        cleaned = re.sub(r"\n?```(?:a2ui-json|json|xml)?\s*$", "", cleaned, flags=re.IGNORECASE)
+    if cleaned.count("```") % 2 == 1:
+        cleaned = re.sub(r"^\s*```(?:a2ui-json|json|xml)?\s*\n?", "", cleaned, flags=re.IGNORECASE)
+    return cleaned.strip()
 
 
 @lru_cache(maxsize=1)
@@ -41,17 +59,24 @@ def compile_response(
     The same function accepts a completed response or a streaming prefix. Only a
     closed block may render. Existing full 1.0 wire messages remain compatible.
     """
+    raw_response = _FENCED_A2UI_BLOCK_RE.sub(r"\1", raw_response)
     blocks: list[dict[str, Any]] = []
     fallback = False
     cursor = 0
     while cursor < len(raw_response):
         start = raw_response.find("<a2ui-json", cursor)
         if start < 0:
-            text = raw_response[cursor:].strip()
+            tail = raw_response[cursor:]
+            if _ORPHAN_A2UI_TAG_RE.search(tail):
+                fallback = True
+            text = _clean_markdown(tail)
             if text:
                 blocks.append({"type": "markdown", "text": text})
             break
-        text = raw_response[cursor:start].strip()
+        segment = raw_response[cursor:start]
+        if _ORPHAN_A2UI_TAG_RE.search(segment):
+            fallback = True
+        text = _clean_markdown(segment)
         if text:
             blocks.append({"type": "markdown", "text": text})
         opening = raw_response.find(">", start)
@@ -88,7 +113,7 @@ def compile_response(
                                    allowed_actions=allowed_actions)
             blocks.append({"type": "a2ui", "messages": messages})
         except Exception as exc:  # fail closed on untrusted model output
-            logger.warning("A2UI block rejected (%s)", type(exc).__name__)
+            logger.warning("A2UI block rejected (%s): %s", type(exc).__name__, str(exc)[:300])
             fallback = True
     try:
         validate_a2ui_messages([message for block in blocks if block["type"] == "a2ui"
@@ -96,14 +121,15 @@ def compile_response(
     except ValueError:
         blocks = [block for block in blocks if block["type"] == "markdown"]
         fallback = True
-    if not blocks or (fallback and not any(block["type"] == "a2ui" for block in blocks)):
-        blocks.append({"type": "markdown", "text": "TBot chưa thể hiển thị nội dung tương tác. Vui lòng thử lại."})
+    if not blocks:
+        blocks.append({"type": "markdown", "text": "Mình chưa thể hiển thị nội dung lúc này. Bạn vui lòng thử lại nhé."})
     return blocks, fallback
 
 
 def constrain_agent_response(raw_response: str, agent: Any) -> str:
     """Apply actual agent/tool scope before parallel branches are joined."""
-    if "<a2ui-json" not in raw_response:
+    lowered = raw_response.lower()
+    if "<a2ui-json" not in lowered and "</a2ui-json>" not in lowered:
         return raw_response
     from app.generative_ui.action_registry import action_registry
     from app.generative_ui.instruction import scoped_components
