@@ -164,6 +164,17 @@ class Settings(BaseSettings):
     LANGFUSE_BASE_URL: str = ""
     LANGFUSE_HOST: str = ""
 
+    # Multi-model Taekwondo Pose Inference Lab (ONNX-first dual-backend)
+    INFERENCE_MODELS_DIR: str = "labs/models"
+    INFERENCE_RUNTIME_BACKEND: str = "onnx_cpu"
+    INFERENCE_PRELOAD_ENABLED: bool = True
+    INFERENCE_ORT_INTRA_THREADS_DEFAULT: int = 1
+    INFERENCE_ORT_INTRA_THREADS_HYBRID: int = 2
+    INFERENCE_MAX_IN_FLIGHT_BATCHES: int = 4
+    INFERENCE_DEFAULT_STRIDE: int = 4
+    INFERENCE_MAX_QUEUE_BATCHES: int = 32
+    INFERENCE_WARMUP_ITERS: int = 10
+
     model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
 
     @property

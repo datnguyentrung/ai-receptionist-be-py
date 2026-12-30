@@ -33,6 +33,10 @@ from app.services.chat.cleanup import ChatCleanupWorker
 from app.services.device_registry import DeviceRegistry
 from app.services.mqtt_registry_plugins import set_registry, set_relay_credential
 from app.services.knowledge.publish_broker import KnowledgePublishBroker
+from app.services.inference.model_registry import (
+    initialize_inference_registry,
+    shutdown_inference_registry,
+)
 from app.utils.insightface_utils import initialize_face_app, is_face_app_initialized
 
 if isinstance(sys.stdout, io.TextIOWrapper):
@@ -134,6 +138,11 @@ async def lifespan(app: FastAPI):
         if settings.face_execution_provider == "cuda":
             raise
 
+    try:
+        initialize_inference_registry()
+    except Exception:
+        logger.exception("Inference model registry initialization failed (continuing degraded)")
+
     await initialize_database()
     try:
         from app.core.ingestion_runtime import get_service_container
@@ -225,6 +234,7 @@ async def lifespan(app: FastAPI):
             with contextlib.suppress(Exception):
                 await broker.shutdown()
         await warmup_client.close()
+        shutdown_inference_registry()
         await engine.dispose()
         shutdown_observability(settings.OBSERVABILITY_SHUTDOWN_TIMEOUT_SECONDS)
 
