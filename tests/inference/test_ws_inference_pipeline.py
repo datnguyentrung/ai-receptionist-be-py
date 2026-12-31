@@ -167,3 +167,18 @@ def test_phase_is_reported_only_for_models_that_have_phase_heads(monkeypatch) ->
     assert (heads["stance"]["phase"], heads["arm"]["phase"]) == ("HOLD", "END")
     assert heads["arm"]["phase_confidence"] > 0.99
     assert "phase" not in heads["kick"]
+
+
+def test_each_head_reports_its_top_three_labels() -> None:
+    client = _client()
+    with client.websocket_connect(URL) as ws:
+        _send(ws, "session.init", {})
+        _until(ws, "model.metadata")
+        frames = _frames(_stream(ws, make_pose(40), 8))
+    classes = get_inference_registry().get_model("poomsae_tcn").metadata.classes
+    for frame in frames:
+        for group, head in frame["heads"].items():
+            scores = [c["confidence"] for c in head["top_k"]]
+            assert len(scores) == min(3, len(classes[group]))
+            assert scores == sorted(scores, reverse=True)
+            assert head["top_k"][0] == {"label": head["label"], "confidence": head["confidence"]}

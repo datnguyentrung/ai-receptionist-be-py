@@ -25,6 +25,8 @@ logger = logging.getLogger(__name__)
 
 # Đặc trưng và vận tốc được học theo từng frame ở fps này.
 FPS_TOLERANCE = 0.5
+# Số nhãn xác suất cao nhất gửi kèm mỗi head.
+TOP_K = 3
 
 
 def _now_ms() -> float:
@@ -237,6 +239,10 @@ class ModelInferenceSession:
                     "label": self._meta.classes[group][class_id],
                     "side": self._meta.sides[side_id],
                     "confidence": round(confidence, 4),
+                    "top_k": [
+                        {"label": self._meta.classes[group][k], "confidence": round(float(probs[i, k]), 4)}
+                        for k in np.argsort(-probs[i], kind="stable")[:TOP_K]
+                    ],
                 }
                 if group in phase_probs:
                     phase_id = int(phase_probs[group][i].argmax())
