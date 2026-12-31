@@ -8,54 +8,25 @@ import numpy as np
 
 
 @dataclass(frozen=True)
-class ModelHeadSpec:
-    """Metadata for a single classification head loaded from onnx_metadata.json."""
-
-    name: str
-    output_name: str
-    num_classes: int
-    classes: tuple[str, ...]
-    id_to_label: dict[int, str]
-    label_to_id: dict[str, int]
-    none_id: int = 0
-
-
-@dataclass(frozen=True)
-class NormStats:
-    """Feature normalization statistics exported alongside the model."""
-
-    mean: np.ndarray  # shape (num_all_features,)
-    std: np.ndarray  # shape (num_all_features,)
-    feature_names: tuple[str, ...]
-
-
-@dataclass(frozen=True)
 class ModelMetadata:
-    """Immutable metadata loaded strictly from model config & onnx_metadata.json."""
+    """Đọc từ `config.json` mà notebook train xuất kèm model."""
 
     model_id: str
-    display_name: str
     arch: str
-    version: str
     model_path: str
-    input_shape: tuple[int, int, int, int]  # (N, C, T, V)
-    window_size: int  # T
-    num_landmarks: int  # V
-    channels: tuple[int, ...]
-    feature_names: tuple[str, ...]
-    outputs: tuple[str, ...]
-    heads: dict[str, ModelHeadSpec]
-    norm_stats: NormStats
-    ignore_index: int = -100
-    dataset_fp: str = ""
-    split_fp: str = ""
-    coord_mode: str = "world"
-    max_interp_gap: int = 6
-    low_vis_thr: float = 0.2
-    apply_smoothing: bool = True
-    low_conf_threshold: float = 0.45
-    default_stride: int = 4
-    benchmark: dict[str, Any] = field(default_factory=dict)
+    classes: dict[str, tuple[str, ...]]  # theo nhóm: stance, arm, kick
+    sides: tuple[str, ...]
+    feature_dim: int
+    delay_frames: int  # đầu ra tại frame t là kết quả cho frame t - delay_frames
+    fps: int
+    window_size: int  # số frame lịch sử giữ lại cho mỗi lần chạy
+    # theo nhóm, rỗng với model không có head phase
+    phases: dict[str, tuple[str, ...]] = field(default_factory=dict)
+
+    @property
+    def output_names(self) -> tuple[str, ...]:
+        heads = [f"{group}{suffix}" for suffix in ("", "_side", "_bnd") for group in self.classes]
+        return (*heads, *(f"{group}_phase" for group in self.phases))
 
     def to_public_dict(
         self,
@@ -68,51 +39,28 @@ class ModelMetadata:
     ) -> dict[str, Any]:
         return {
             "model_id": self.model_id,
-            "display_name": self.display_name,
+            "display_name": f"{self.model_id} ({self.arch.upper()})",
             "arch": self.arch,
-            "version": self.version,
             "runtime_backend": runtime_backend,
             "ready": ready,
             "error": error,
-            "input_shape": list(self.input_shape),
+            "fps": self.fps,
+            "delay_frames": self.delay_frames,
             "window_size": self.window_size,
-            "num_landmarks": self.num_landmarks,
-            "channels": list(self.channels),
-            "feature_names": list(self.feature_names),
-            "outputs": list(self.outputs),
-            "coord_mode": self.coord_mode,
-            "default_stride": self.default_stride,
-            "low_conf_threshold": self.low_conf_threshold,
+            "feature_dim": self.feature_dim,
+            "classes": {group: list(labels) for group, labels in self.classes.items()},
+            "sides": list(self.sides),
+            "phases": {group: list(labels) for group, labels in self.phases.items()},
             "max_in_flight_batches": max_in_flight_batches,
             "recommended_batch_size": recommended_batch_size,
-            "heads": {
-                head_name: {
-                    "name": spec.name,
-                    "output_name": spec.output_name,
-                    "num_classes": spec.num_classes,
-                    "classes": list(spec.classes),
-                    "none_id": spec.none_id,
-                }
-                for head_name, spec in self.heads.items()
-            },
-            "benchmark": {
-                "params": self.benchmark.get("params"),
-                "model_size_mb": self.benchmark.get("model_size_mb"),
-                "flops_m": self.benchmark.get("flops_m"),
-                "onnx_cpu_p50_ms": (self.benchmark.get("onnx_cpu") or {}).get("median_ms"),
-                "onnx_cpu_p95_ms": (self.benchmark.get("onnx_cpu") or {}).get("p95_ms"),
-                "onnx_cpu_throughput_seq_s": (self.benchmark.get("onnx_cpu") or {}).get(
-                    "throughput_seq_s"
-                ),
-            },
         }
 
 
 @dataclass(frozen=True)
 class InferenceOutput:
-    """Raw model logits keyed by head name (e.g. 'arm', 'stance', 'kick')."""
+    """Đầu ra thô theo tên, mỗi mảng có dạng (T, số lớp)."""
 
-    logits_by_head: dict[str, np.ndarray]
+    outputs: dict[str, np.ndarray]
     inference_ms: float
 
 
@@ -145,8 +93,8 @@ class BaseInferenceRuntime(ABC):
         """Run dummy forward passes to stabilize lazy allocations and caches."""
 
     @abstractmethod
-    def predict(self, tensor: np.ndarray) -> InferenceOutput:
-        """Run synchronous single-window inference returning per-head logits and latency."""
+    def predict(self, features: np.ndarray) -> InferenceOutput:
+        """Run causal inference over a (T, feature_dim) sequence."""
 
     @abstractmethod
     def close(self) -> None:

@@ -1,0 +1,61 @@
+{
+  "model": "stgcn",
+  "classes": {
+    "stance": [
+      "NONE",
+      "MOA_SEOGI",
+      "NARANHI_SEOGI",
+      "AP_SEOGI",
+      "JUCHUM_SEOGI",
+      "AP_KUBI",
+      "DWIT_KUBI",
+      "YOP_SEOGI",
+      "BEOM_SEOGI",
+      "KHAC"
+    ],
+    "arm": [
+      "NONE",
+      "DAM",
+      "DO_HA",
+      "DO_TRUNG",
+      "DO_THUONG",
+      "DO_1TAY",
+      "DO_2TAY",
+      "KHAC"
+    ],
+    "kick": [
+      "NONE",
+      "AP_CHAGI",
+      "DOLLYO_CHAGI",
+      "YOP_CHAGI"
+    ]
+  },
+  "phases": {
+    "stance": [
+      "NONE",
+      "MOVING",
+      "HOLD"
+    ],
+    "arm": [
+      "NONE",
+      "PREP",
+      "EXECUTING",
+      "END"
+    ],
+    "kick": [
+      "NONE",
+      "PREP",
+      "EXECUTING",
+      "END"
+    ]
+  },
+  "sides": [
+    "NONE",
+    "LEFT",
+    "RIGHT"
+  ],
+  "feat_dim": 313,
+  "delay": 8,
+  "fps": 30,
+  "window": 256
+}

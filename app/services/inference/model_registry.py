@@ -7,117 +7,37 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import numpy as np
-
 from app.core.config import BASE_DIR, settings
+from app.services.inference.features import FEATURE_DIM
 from app.services.inference.onnx_runtime import OnnxCpuRuntime
-from app.services.inference.runtime_base import (
-    BaseInferenceRuntime,
-    ModelHeadSpec,
-    ModelMetadata,
-    NormStats,
-)
+from app.services.inference.runtime_base import BaseInferenceRuntime, ModelMetadata
 
 logger = logging.getLogger(__name__)
 
 
-def _build_display_name(model_id: str, arch: str) -> str:
-    arch_labels = {
-        "lstm": "LSTM",
-        "transformer": "Transformer",
-        "stgcn": "STGCN",
-        "hybrid": "STGCN+Transformer",
-    }
-    pretty_arch = arch_labels.get(arch.lower(), arch.upper())
-    return f"{model_id} ({pretty_arch})"
-
-
 def _load_model_metadata(model_dir: Path) -> ModelMetadata:
     onnx_path = model_dir / "model.onnx"
-    meta_path = model_dir / "onnx_metadata.json"
-    cfg_path = model_dir / "config.json"
-    bench_path = model_dir / "benchmark.json"
-
     if not onnx_path.exists():
         raise FileNotFoundError(f"Missing model.onnx in {model_dir}")
-    if not meta_path.exists():
-        raise FileNotFoundError(f"Missing onnx_metadata.json in {model_dir}")
 
-    meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    exp_cfg: dict[str, Any] = {}
-    if cfg_path.exists():
-        exp_cfg = (json.loads(cfg_path.read_text(encoding="utf-8"))).get("config") or {}
-    bench: dict[str, Any] = {}
-    if bench_path.exists():
-        bench = json.loads(bench_path.read_text(encoding="utf-8"))
-
-    model_id = str(meta["experiment_id"])
-    arch = str(meta["arch"])
-    raw_shape = meta["input_shape"]
-    if len(raw_shape) != 4:
-        raise ValueError(f"Model {model_id} expected 4D input_shape, got {raw_shape}")
-    input_shape = (int(raw_shape[0]), int(raw_shape[1]), int(raw_shape[2]), int(raw_shape[3]))
-
-    outputs = tuple(str(o) for o in meta["outputs"])
-    label_registry = meta["label_registry"]
-    tasks = label_registry["tasks"]
-
-    heads: dict[str, ModelHeadSpec] = {}
-    for head_name, task_info in tasks.items():
-        output_name = f"{head_name}_logits"
-        if output_name not in outputs:
-            raise ValueError(f"Model {model_id} head '{head_name}' missing output '{output_name}'")
-        id_to_label = {int(k): str(v) for k, v in task_info["id_to_label"].items()}
-        label_to_id = {str(k): int(v) for k, v in task_info["label_to_id"].items()}
-        classes = tuple(str(c) for c in task_info["classes"])
-        heads[head_name] = ModelHeadSpec(
-            name=head_name,
-            output_name=output_name,
-            num_classes=int(task_info["num_classes"]),
-            classes=classes,
-            id_to_label=id_to_label,
-            label_to_id=label_to_id,
-            none_id=int(task_info.get("none_id", 0)),
+    cfg = json.loads((model_dir / "config.json").read_text(encoding="utf-8"))
+    if cfg["feat_dim"] != FEATURE_DIM:
+        raise ValueError(
+            f"Model in {model_dir.name} expects {cfg['feat_dim']} features, "
+            f"server computes {FEATURE_DIM}"
         )
 
-    ns = meta["norm_stats"]
-    norm_stats = NormStats(
-        mean=np.asarray(ns["mean"], dtype=np.float32),
-        std=np.asarray(ns["std"], dtype=np.float32),
-        feature_names=tuple(str(f) for f in ns["feature_names"]),
-    )
-
-    streaming_strides = exp_cfg.get("streaming_strides") or [settings.INFERENCE_DEFAULT_STRIDE]
-    default_stride = int(
-        settings.INFERENCE_DEFAULT_STRIDE
-        if settings.INFERENCE_DEFAULT_STRIDE in streaming_strides
-        else streaming_strides[0]
-    )
-
     return ModelMetadata(
-        model_id=model_id,
-        display_name=_build_display_name(model_id, arch),
-        arch=arch,
-        version=str(meta.get("version", "")),
+        model_id=model_dir.name,
+        arch=str(cfg["model"]),
         model_path=str(onnx_path.resolve()),
-        input_shape=input_shape,
-        window_size=input_shape[2],
-        num_landmarks=input_shape[3],
-        channels=tuple(int(c) for c in meta["channels"]),
-        feature_names=tuple(str(f) for f in meta["feature_names"]),
-        outputs=outputs,
-        heads=heads,
-        norm_stats=norm_stats,
-        ignore_index=int(label_registry.get("ignore_index", -100)),
-        dataset_fp=str(meta.get("dataset_fp", "")),
-        split_fp=str(meta.get("split_fp", "")),
-        coord_mode=str(exp_cfg.get("coord_mode", "world")),
-        max_interp_gap=int(exp_cfg.get("max_interp_gap", 6)),
-        low_vis_thr=float(exp_cfg.get("low_vis_thr", 0.2)),
-        apply_smoothing=bool(exp_cfg.get("apply_smoothing", True)),
-        low_conf_threshold=float(exp_cfg.get("low_conf_threshold", 0.45)),
-        default_stride=default_stride,
-        benchmark=bench,
+        classes={group: tuple(labels) for group, labels in cfg["classes"].items()},
+        sides=tuple(cfg["sides"]),
+        phases={group: tuple(labels) for group, labels in cfg.get("phases", {}).items()},
+        feature_dim=int(cfg["feat_dim"]),
+        delay_frames=int(cfg["delay"]),
+        fps=int(cfg["fps"]),
+        window_size=int(cfg["window"]),
     )
 
 
@@ -160,14 +80,9 @@ class InferenceModelRegistry:
 
     def _create_runtime(self, metadata: ModelMetadata) -> BaseInferenceRuntime:
         if self._runtime_backend == "onnx_cpu":
-            intra = (
-                settings.INFERENCE_ORT_INTRA_THREADS_HYBRID
-                if metadata.arch.lower() == "hybrid"
-                else settings.INFERENCE_ORT_INTRA_THREADS_DEFAULT
-            )
             return OnnxCpuRuntime(
                 metadata,
-                intra_op_num_threads=intra,
+                intra_op_num_threads=settings.INFERENCE_ORT_INTRA_THREADS_DEFAULT,
                 inter_op_num_threads=1,
             )
         raise ValueError(
@@ -184,12 +99,12 @@ class InferenceModelRegistry:
             return
 
         model_dirs = sorted(
-            p for p in self._models_dir.iterdir() if p.is_dir() and (p / "onnx_metadata.json").exists()
+            p for p in self._models_dir.iterdir() if p.is_dir() and (p / "config.json").exists()
         )
         for model_dir in model_dirs:
             try:
                 metadata = _load_model_metadata(model_dir)
-            except Exception as exc:
+            except Exception:
                 logger.exception("[Inference] Failed to load metadata from %s", model_dir)
                 continue
 

@@ -87,22 +87,6 @@ async def _serve_model_websocket(websocket: WebSocket, model_id: str) -> None:
         session.cleanup()
 
 
-# Explicit independent WebSocket endpoints for the 3 lab models
-@router.websocket("/ws/E01_LSTM")
-async def ws_e01_lstm(websocket: WebSocket) -> None:
-    await _serve_model_websocket(websocket, "E01_LSTM")
-
-
-@router.websocket("/ws/E03_Transformer")
-async def ws_e03_transformer(websocket: WebSocket) -> None:
-    await _serve_model_websocket(websocket, "E03_Transformer")
-
-
-@router.websocket("/ws/E06_Hybrid_Joint_Bone")
-async def ws_e06_hybrid_joint_bone(websocket: WebSocket) -> None:
-    await _serve_model_websocket(websocket, "E06_Hybrid_Joint_Bone")
-
-
 @router.websocket("/ws/{model_id}")
-async def ws_dynamic_model(websocket: WebSocket, model_id: str) -> None:
+async def ws_model(websocket: WebSocket, model_id: str) -> None:
     await _serve_model_websocket(websocket, model_id)
